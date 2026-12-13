@@ -22,8 +22,9 @@ run_mode() { # mode round
   docker compose $(compose_for "$1") up -d --force-recreate --no-deps shop >/dev/null 2>&1
   for i in $(seq 1 120); do curl -sf "$SHOP/api/products" >/dev/null && break; sleep 1; done
   curl -s -o /dev/null -u alice:wonderland "$SHOP/api/products/1"   # fill cache
-  ab -q -k -n "$WARM" -c "$C" "$SHOP/api/products" >/dev/null 2>&1
-  ab -q -k -n "$WARM" -c "$C" -A alice:wonderland "$SHOP/api/products/1" >/dev/null 2>&1
+  # warm up only what is measured (the login endpoint is ~100 ms per request)
+  case " $ENDPOINTS " in *" sql "*) ab -q -k -n "$WARM" -c "$C" "$SHOP/api/products" >/dev/null 2>&1;; esac
+  case " $ENDPOINTS " in *" cache "*) ab -q -k -n "$WARM" -c "$C" -A alice:wonderland "$SHOP/api/products/1" >/dev/null 2>&1;; esac
   case " $ENDPOINTS " in *" sql "*) ab -q -k -n "$N" -c "$C" "$SHOP/api/products" > "$OUT/$1-sql-$2.txt" 2>&1;; esac
   case " $ENDPOINTS " in *" cache "*) ab -q -k -n "$N" -c "$C" -A alice:wonderland "$SHOP/api/products/1" > "$OUT/$1-cache-$2.txt" 2>&1;; esac
   echo "  round $2 $1 done"

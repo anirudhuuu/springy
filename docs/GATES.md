@@ -13,10 +13,11 @@ Each gate is a script you can run. Run them from `apps/simple-catalog` with the 
 | 4 | The graph comes from observed traffic; things never called are absent, not red | `scripts/gate4.sh` | ✅ pass |
 | 5 | App B: 401, downstream HTTP, Redis, async, rollback, service layer | `apps/medium-shop/scripts/gate5.sh` | ✅ pass (rollback and service gaps closed by the extension) |
 | 6 | PRD failure table as scripted scenarios on App C | `apps/large-orders/scripts/gate6.sh` | ✅ pass (6 verified, 2 skipped by design) |
-| 7 | Request overhead on App B stays small | `tools/overhead-bench.sh` | ❌ first run (+122% p95 at saturation) · 🔄 re-measuring with fixes |
+| 7 | Request overhead on App B stays small | `tools/overhead-bench.sh` | ⚠️ under load: +5% p95 after the sampler fix (was +122%) · one at a time: +5 ms p95 on a 3 ms endpoint, decision pending |
 | 8 | Privacy: no secrets stored, loopback only, retention, delete-all | `scripts/gate8.sh` | ✅ pass (found and fixed a real leak) |
 | 9 | A request slowed by GC is explained as GC | `apps/large-orders/scripts/gate9.sh` | ✅ pass |
 | 10 | Recordings survive a receiver crash (opt-in) | `scripts/gate10.sh` | ✅ pass |
+| — | Runs without Docker: explorer and app from a local JDK | `explorer/bin/springy` | ✅ App A on JDK 26: traces, metadata, GC, UI |
 
 ## Gate 3: human test
 
@@ -206,3 +207,33 @@ disk cap (`SPRINGY_MAX_DISK_MB`, 512).
 | `DELETE /api/traces`, restart | traces stay gone, metadata kept |
 | `DELETE /api/data`, restart | nothing restored |
 | 20,000 requests recorded | 5,012 spans (557 traces after the 50/s sampler), 3.2 MB on disk, restored in 270 ms, heap 38 MB |
+
+## Gate 7 results (2026-12-14)
+
+App B `shop-api`, ApacheBench with keep-alive, modes interleaved per round, warmed up after each restart, median of
+rounds. ab reports whole milliseconds, so small p95 values move in 1 ms steps.
+
+**First run (stock settings, every request traced): fails.**
+
+| 8 concurrent | p95 none → agent → agent+ext | req/s change |
+| --- | --- | --- |
+| `GET /api/products` (3 ms, SQL) | 9 → 18 → 20 ms (+122%) | −54% |
+| `GET /api/products/1` (BCrypt login, Redis hit) | 181 → 201 → 202 ms (+12%) | −7% |
+
+Most of the cost is the stock agent; our extension adds about 2 ms. Following the plan's rule, we cut instead of
+adding: `OTEL_TRACES_SAMPLER=springy` keeps every trace at dev pace and caps new traces at 50/s (parent-based, so
+cross-service traces stay whole), and our own metadata/GC uploads are no longer traced.
+
+**After the fix:**
+
+| Load | Endpoint | p50 | p95 | mean | req/s |
+| --- | --- | --- | --- | --- | --- |
+| 8 concurrent | SQL, none → agent+ext | 4 → 4 ms | 10 → 10 ms (+5%) | 4.06 → 4.60 ms | −14% |
+| 8 concurrent | login + Redis, none → agent+ext | 122 → 116 ms | 195 → 180 ms (noise) | 133 → 125 ms | noise |
+| 1 at a time | SQL, none → agent+ext | 2 → 2 ms | 3 → 8 ms (+167%) | 1.91 → 3.20 ms (+1.3 ms) | −33% |
+
+"Lean" (only Spring-relevant instrumentations) did not help (+16% p95 under load) and is not used.
+
+Reading: under load the target is met. One request at a time, the median is unchanged and the mean rises 1.3 ms,
+but p95 rises 5 ms on a 2 ms endpoint, so "under 5%" fails as a percentage. At 350 requests/s only 50/s are traced;
+those traced requests make up the tail. A traced request costs roughly 3–5 ms more than an untraced one.
