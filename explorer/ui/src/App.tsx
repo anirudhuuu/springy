@@ -3,6 +3,7 @@ import { api, type ReceiverStats, type SpringContext, type TraceSummary } from "
 import type { TraceDetail } from "./analyze.ts";
 import { RequestList } from "./RequestList.tsx";
 import { Waterfall } from "./Waterfall.tsx";
+import { Architecture } from "./Architecture.tsx";
 
 const POLL_MS = 1000;
 
@@ -19,6 +20,9 @@ export function App() {
   const [stats, setStats] = useState<ReceiverStats | null>(null);
   const [spring, setSpring] = useState<Record<string, SpringContext[]>>({});
   const [offline, setOffline] = useState(false);
+  const [view, setViewState] = useState<"architecture" | "requests">(
+    () => (new URLSearchParams(location.hash.slice(1)).get("trace") ? "requests" : "architecture"),
+  );
 
   useEffect(() => {
     let alive = true;
@@ -63,6 +67,14 @@ export function App() {
     <div className="shell">
       <header className="topbar">
         <strong className="brand">Springy</strong>
+        <nav className="tabs" role="tablist">
+          {(["architecture", "requests"] as const).map((v) => (
+            <button key={v} role="tab" aria-selected={view === v} className={view === v ? "tab on" : "tab"}
+                    onClick={() => setViewState(v)}>
+              {v === "architecture" ? "Architecture" : "Requests"}
+            </button>
+          ))}
+        </nav>
         {apps.map((c) => (
           <span key={c.app.name} className="appchip" title={`${c.beans.length} beans, ${c.mappings.length} endpoints`}>
             {c.app.name} · Java {c.app.javaVersion} · Boot {c.app.springBootVersion ?? "?"} · profiles{" "}
@@ -80,6 +92,9 @@ export function App() {
         )}
         <button onClick={() => api.clear().then(() => setSelected(null))}>Clear</button>
       </header>
+      {view === "architecture" ? (
+        <Architecture spring={spring} />
+      ) : (
       <main className="panes">
         <RequestList traces={traces} selected={selected} onSelect={setSelected} />
         <section className="detail">
@@ -94,6 +109,7 @@ export function App() {
           )}
         </section>
       </main>
+      )}
     </div>
   );
 }

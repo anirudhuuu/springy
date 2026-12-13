@@ -71,3 +71,38 @@ tr.hot { background: #fff4e6; }
 .cat-http-client { background: var(--c-http-client); }
 .cat-messaging { background: var(--c-messaging); }
 .cat-other { background: var(--c-other); }
+.tabs { display: flex; gap: 2px; }
+.tab { border: none; background: transparent; padding: 4px 10px; border-radius: 4px; }
+.tab.on { background: #e7edff; font-weight: 600; }
+.arch { flex: 1; display: grid; grid-template-columns: 1fr 380px; min-height: 0; }
+.archMain { overflow: auto; padding: 10px 14px; }
+.toolbar { display: flex; gap: 14px; align-items: center; margin-bottom: 10px; }
+.toolbar select { font: inherit; }
+.inspector { border-left: 1px solid var(--line); background: #fff; overflow: auto; padding: 12px 14px; }
+.inspTitle { margin: 2px 0 6px; font-size: 16px; }
+.inspector h4 { margin: 14px 0 4px; font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+.plain { list-style: none; margin: 0; padding: 0; }
+.plain li { padding: 1px 0; }
+.mono { font-family: ui-monospace, Menlo, monospace; font-size: 12px; white-space: pre-wrap; }
+.edgeDetail { margin: 6px 0 10px; }
+.ops td { padding: 2px 4px; font-size: 12px; }
+.node rect { fill: #fff; stroke: #c5ccd8; stroke-width: 1.5; }
+.node { cursor: pointer; }
+.node.selected rect { stroke: #4c6ef5; stroke-width: 2.5; }
+.node-service rect { fill: #eef2ff; }
+.node-database rect { fill: #fff4e6; }
+.node-external-http rect { fill: #e3fafc; }
+.node-messaging rect { fill: #fff0f6; }
+.node-clients rect { fill: #f1f3f5; stroke-dasharray: 4 3; }
+.node.hasErr rect { stroke: #c92a2a; }
+.nodeTitle { font-weight: 600; font-size: 13px; }
+.nodeSub { font-size: 11px; fill: #5c6470; }
+.edge path { fill: none; stroke: #8a94a6; stroke-width: 1.6; }
+.edge text { font-size: 11px; fill: #495057; paint-order: stroke; stroke: #f6f7f9; stroke-width: 4px; }
+.edge { cursor: pointer; }
+.edgeErr path { stroke: #c92a2a; }
+.edgeBg path { stroke-dasharray: 5 4; }
+.ops { table-layout: fixed; width: 100%; }
+.ops td.mono { word-break: break-all; }
+.ops td.num { width: 92px; }
+.ops tr.muted td { color: var(--muted); }

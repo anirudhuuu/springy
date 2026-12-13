@@ -46,6 +46,11 @@ public final class SpanStore {
         return all.subList(0, Math.min(limit, all.size())).stream().map(List::copyOf).toList();
     }
 
+    /** Copy of every stored trace, for aggregate views like the graph. */
+    public synchronized List<List<SpanRecord>> all() {
+        return traces.values().stream().map(List::copyOf).toList();
+    }
+
     public synchronized void clear() {
         traces.clear();
         spanCount = 0;

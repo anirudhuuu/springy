@@ -10,7 +10,8 @@ Each gate is a script you can run. Run them from `apps/simple-catalog` with the 
 | 2 | The explorer is optional: receiver death or flood never hurts the app | `scripts/gate2.sh` | ✅ pass |
 | 3 | The UI explains a slow request | `scripts/gate3.sh` plus the human test below | ✅ automated · ⏳ human test |
 | 3.5 | Onboarding on an app we didn't write; startup cost; compared with Jaeger | `tools/onboard-petclinic.sh`, `tools/startup-overhead.sh` | ✅ onboarding · ⚠️ startup cost · ⏳ human comparison |
-| 4–8 | Observed graph, App B, App C, overhead, privacy | not yet | ⏳ |
+| 4 | The graph comes from observed traffic; things never called are absent, not red | `scripts/gate4.sh` | ✅ pass |
+| 5–8 | App B, App C, overhead, privacy | not yet | ⏳ |
 
 ## Gate 3: human test
 
@@ -69,3 +70,11 @@ Honest read: on a simple slow-SQL case, Jaeger also makes the answer findable. O
 | Date | Person | Task | Tool | Time | Correct? |
 | --- | --- | --- | --- | --- | --- |
 | | | | | | |
+
+## Gate 4 results (2026-12-14)
+
+`scripts/gate4.sh`: with only `/api/ping` called, there is no database edge from requests. Hikari pool upkeep can still show a dashed, background-only Postgres edge, which is true: the app did talk to the database. After a DB endpoint is called, `simple-catalog → PostgreSQL · catalog` appears, counted as request traffic. Redis and Kafka never appear. Both the time filter and the app filter work.
+
+![Architecture](gates/gate4-architecture.png)
+
+The app inspector lists the registered endpoints next to observed calls, so you can see which ones were never called. The database inspector lists its actual queries, with counts and p95. Database activity outside requests (connection-pool upkeep) is labelled "outside requests". It is not hidden and not mixed in with request traffic.

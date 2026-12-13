@@ -29,6 +29,34 @@ export interface SpringContext {
   mappings: { methods: string[]; patterns: string[]; handler: string }[];
 }
 
+export interface GraphNode {
+  id: string;
+  type: "clients" | "service" | "database" | "external-http" | "messaging";
+  label: string;
+  system: string | null;
+  stats: { requests?: number; errors?: number; p95Ms?: number; ratePerMin?: number };
+}
+
+export interface GraphEdge {
+  from: string;
+  to: string;
+  type: "http" | "database" | "messaging";
+  count: number;
+  errors: number;
+  fromRequests: number;
+  background: number;
+  p50Ms: number;
+  p95Ms: number;
+  ratePerMin: number;
+  top: { operation: string; count: number; p95Ms: number; totalMs: number }[];
+}
+
+export interface Graph {
+  nodes: GraphNode[];
+  edges: GraphEdge[];
+  windowMinutes: number;
+}
+
 async function get<T>(path: string): Promise<T> {
   const r = await fetch(path);
   if (!r.ok) throw new Error(`${path}: ${r.status}`);
@@ -40,5 +68,7 @@ export const api = {
   trace: (id: string) => get<TraceDetail>(`/api/traces/${id}`),
   stats: () => get<ReceiverStats>("/api/stats"),
   spring: () => get<Record<string, SpringContext[]>>("/api/spring-metadata"),
+  graph: (sinceMinutes: number, app: string) =>
+    get<Graph>(`/api/graph?sinceMinutes=${sinceMinutes}${app ? `&app=${encodeURIComponent(app)}` : ""}`),
   clear: () => fetch("/api/traces", { method: "DELETE" }),
 };

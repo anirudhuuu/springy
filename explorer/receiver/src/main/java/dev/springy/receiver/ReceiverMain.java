@@ -160,6 +160,10 @@ public final class ReceiverMain {
                 List<SpanRecord> t = store.trace(path.substring("/api/traces/".length()));
                 if (t == null) send(ex, 404, "text/plain", "no such trace");
                 else sendJson(ex, 200, TraceView.detail(t));
+            } else if (path.equals("/api/graph") && method.equals("GET")) {
+                long sinceMin = Long.parseLong(q.getOrDefault("sinceMinutes", "0"));
+                long since = sinceMin <= 0 ? 0 : System.currentTimeMillis() * 1_000_000L - sinceMin * 60_000_000_000L;
+                sendJson(ex, 200, GraphBuilder.build(store.all(), processor.springMetadata.keySet(), since, q.get("app")));
             } else if (path.equals("/api/spring-metadata") && method.equals("GET")) {
                 sendJson(ex, 200, processor.springMetadata);
             } else {
