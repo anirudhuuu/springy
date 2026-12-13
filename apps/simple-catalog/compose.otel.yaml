@@ -1,37 +1,17 @@
 # Overlay: attach the stock OTel Java agent + our extension to App A. No image or code change.
-#   (cd ../../explorer/ui && npm ci && npm run build) && (cd ../../explorer/receiver && mvn -q package) && (cd ../../explorer/agent-extension && mvn -q package)
+# Start the explorer first:  docker compose -f ../../explorer/compose.yaml up -d --build
 #   docker compose -f compose.yaml -f compose.otel.yaml up -d --build
 services:
-  receiver:
-    build: ../../explorer/receiver
-    environment:
-      SPRINGY_BIND: 0.0.0.0                      # inside the Docker network only; host port is loopback
-      SPRINGY_ALLOWED_HOSTS: localhost,127.0.0.1,[::1],receiver
-      SPRINGY_QUEUE_CAPACITY: ${SPRINGY_QUEUE_CAPACITY:-256}
-      SPRINGY_MAX_SPANS: ${SPRINGY_MAX_SPANS:-50000}
-      SPRINGY_DEBUG_WORKER_DELAY_MS: ${SPRINGY_DEBUG_WORKER_DELAY_MS:-0}
-      SPRINGY_CAPTURE_DIR: ${SPRINGY_CAPTURE_DIR:-}
-      SPRINGY_UI_DIR: /ui
-    volumes:
-      - ./fixtures:/fixtures
-      - ../../explorer/ui/dist:/ui:ro
-    ports:
-      - "127.0.0.1:47318:47318"
-
   app:
     volumes:
       - ../../explorer/agent-notes/lib/opentelemetry-javaagent.jar:/otel/opentelemetry-javaagent.jar:ro
       - ../../explorer/agent-extension/target/springy-agent-extension.jar:/otel/springy-agent-extension.jar:ro
+    env_file: ../../explorer/agent-notes/otel.env
     environment:
-      JAVA_TOOL_OPTIONS: -javaagent:/otel/opentelemetry-javaagent.jar
-      OTEL_JAVAAGENT_EXTENSIONS: /otel/springy-agent-extension.jar
-      OTEL_EXPORTER_OTLP_ENDPOINT: http://receiver:47318
-      OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
-      OTEL_METRICS_EXPORTER: otlp
-      OTEL_METRIC_EXPORT_INTERVAL: "2000"
-      OTEL_LOGS_EXPORTER: none
-      OTEL_BSP_SCHEDULE_DELAY: "500"
-      OTEL_INSTRUMENTATION_COMMON_CONTROLLER_TELEMETRY_ENABLED: "true"
       SPRINGY_METADATA_FILE: /tmp/springy-metadata.json
-      SPRINGY_RECEIVER_URL: http://receiver:47318
       SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-}
+    networks: [default, springy]
+
+networks:
+  springy:
+    external: true

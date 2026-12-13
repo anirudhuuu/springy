@@ -82,6 +82,7 @@ export function categorize(s: Span): Category {
 function label(s: Span, c: Category): string {
   const a = s.attributes;
   if (c === "database") {
+    if ((a["db.system"] ?? a["db.system.name"]) === "redis") return `Redis ${s.name}`;
     const op = (a["db.operation"] ?? a["db.operation.name"]) as string | undefined;
     const db = (a["db.name"] ?? a["db.namespace"]) as string | undefined;
     return [op ?? "SQL", db].filter(Boolean).join(" · ");
@@ -171,6 +172,8 @@ export function flatten(roots: Node[]): Node[] {
 }
 
 export interface Explanation {
+  /** Set when the request failed after writing to the database: we cannot see whether it was rolled back. */
+  rollbackUnknown: boolean;
   totalMs: number;
   hotspot: Node | null;
   hotspotShare: number;
@@ -184,7 +187,7 @@ const fmt = (x: number) => (x >= 100 ? x.toFixed(0) : x >= 10 ? x.toFixed(1) : x
 export function explain(spans: Span[]): Explanation {
   const roots = buildTree(spans);
   const rows = flatten(roots);
-  if (rows.length === 0) return { totalMs: 0, hotspot: null, hotspotShare: 0, byCategory: [], sentence: "No spans." };
+  if (rows.length === 0) return { rollbackUnknown: false, totalMs: 0, hotspot: null, hotspotShare: 0, byCategory: [], sentence: "No spans." };
   const root = roots[0];
   const totalMs = root.durationMs;
   // Only spans inside the main request count toward its time.
@@ -198,15 +201,23 @@ export function explain(spans: Span[]): Explanation {
   const hotspotShare = totalMs > 0 ? hotspot.selfMs / totalMs : 0;
   const pct = Math.round(hotspotShare * 100);
 
-  const what =
-    hotspot.category === "database"
+  const untraced = hotspot === root && hotspot.category === "http-server";
+  const what = untraced
+    ? `time no traced step accounts for (${fmt(hotspot.selfMs)} ms): filters such as Spring Security, exception handling and JSON (de)serialization are not traced yet`
+    : hotspot.category === "database"
       ? `the database: ${hotspot.label} took ${fmt(hotspot.selfMs)} ms`
       : hotspot.category === "http-client"
         ? `a downstream call: ${hotspot.label} took ${fmt(hotspot.selfMs)} ms`
         : `${CATEGORY_LABEL[hotspot.category].toLowerCase()} code: ${hotspot.label} spent ${fmt(hotspot.selfMs)} ms in its own work`;
-  const sentence =
-    pct >= 40
+  const sentence = untraced
+    ? `${pct >= 40 ? "Most" : `${pct}%`} of this ${fmt(totalMs)} ms request (${fmt(hotspot.selfMs)} ms${pct >= 40 ? `, ${pct}%` : ""}) is not covered by any traced step: likely Spring Security filters, exception handling or JSON (de)serialization, which are not traced yet.`
+    : pct >= 40
       ? `Most of this ${fmt(totalMs)} ms request was spent in ${what} (${pct}%).`
       : `No single step dominates this ${fmt(totalMs)} ms request; the largest is ${what} (${pct}%).`;
-  return { totalMs, hotspot, hotspotShare, byCategory, sentence };
+  const failed =
+    root.error || Number(root.span.attributes["http.response.status_code"] ?? 0) >= 400 || inRequest.some((n) => n.error);
+  const wrote = inRequest.some((n) => n.category === "database" && /^\s*(insert|update|delete|merge)\b/i.test(n.detail ?? ""));
+  const sawTxEnd = inRequest.some((n) => /rollback/i.test(n.span.name));
+  const rollbackUnknown = failed && wrote && !sawTxEnd;
+  return { rollbackUnknown, totalMs, hotspot, hotspotShare, byCategory, sentence };
 }

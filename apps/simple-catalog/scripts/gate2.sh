@@ -10,6 +10,7 @@ cd "$(dirname "$0")/.."
 BASE=${BASE:-http://127.0.0.1:8080}
 RECEIVER=${RECEIVER:-http://127.0.0.1:47318}
 COMPOSE="docker compose -f compose.yaml -f compose.otel.yaml"
+EXPLORER="docker compose -f ../../explorer/compose.yaml"
 N=${N:-4000}; C=${C:-16}
 fail=0
 
@@ -18,7 +19,7 @@ p95() { awk '/^ +95%/ {print $2}' "$1"; }
 failed() { awk '/^Failed requests:/ {f=$3} /^Non-2xx responses:/ {n=$3} END {print f+n}' "$1"; }
 load() { ab -q -k -n "$N" -c "$C" "$BASE/api/items/$ID" > "$1" 2>&1 || true; }
 
-$COMPOSE up -d receiver >/dev/null 2>&1
+$EXPLORER up -d receiver >/dev/null 2>&1
 wait_up "$BASE/api/ping"; wait_up "$RECEIVER/api/stats"
 ID=$(curl -s -X POST "$BASE/api/items" -H 'Content-Type: application/json' -d '{"name":"gate2","price":1}' | sed -E 's/.*"id":([0-9]+).*/\1/')
 TMP=$(mktemp -d)
@@ -30,7 +31,7 @@ echo "receiver up:        p95 ${up}ms, failed $(failed "$TMP/up")"
 # a) kill mid-traffic
 since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 load "$TMP/kill" & pid=$!
-sleep 1; $COMPOSE kill receiver >/dev/null 2>&1; wait $pid
+sleep 1; $EXPLORER kill receiver >/dev/null 2>&1; wait $pid
 kf=$(failed "$TMP/kill")
 echo "killed mid-traffic: p95 $(p95 "$TMP/kill")ms, failed $kf"
 [ "$kf" = "0" ] || { echo "FAIL (a): $kf failed requests when receiver died"; fail=1; }
@@ -50,7 +51,7 @@ echo "app log since kill: $app_errors app errors, $agent_warn agent export log l
 [ "$app_errors" = "0" ] || { echo "FAIL (c): app logged errors"; echo "$logs" | grep -v otel.javaagent | grep -E ' ERROR |Exception' | head -5; fail=1; }
 
 # d) restart receiver, telemetry resumes
-$COMPOSE up -d receiver >/dev/null 2>&1; wait_up "$RECEIVER/api/stats"
+$EXPLORER up -d receiver >/dev/null 2>&1; wait_up "$RECEIVER/api/stats"
 curl -s -o /dev/null "$BASE/api/items/$ID"
 resumed=0
 for i in $(seq 1 15); do
@@ -62,7 +63,7 @@ done
 
 # e) flood a deliberately slow, small receiver
 SPRINGY_QUEUE_CAPACITY=4 SPRINGY_DEBUG_WORKER_DELAY_MS=40 SPRINGY_MAX_SPANS=2000 \
-  $COMPOSE up -d --force-recreate receiver >/dev/null 2>&1; wait_up "$RECEIVER/api/stats"
+  $EXPLORER up -d --force-recreate receiver >/dev/null 2>&1; wait_up "$RECEIVER/api/stats"
 N=$(( N * 3 )) load "$TMP/flood"
 sleep 3
 read -r dropped stored maxs heap heapmax < <(curl -s "$RECEIVER/api/stats" | python3 -c '
@@ -74,6 +75,6 @@ echo "flood:              app p95 $(p95 "$TMP/flood")ms, failed $(failed "$TMP/f
 [ "$(failed "$TMP/flood")" = "0" ] || { echo "FAIL (e): app requests failed during flood"; fail=1; }
 
 # restore normal receiver
-$COMPOSE up -d --force-recreate receiver >/dev/null 2>&1
+$EXPLORER up -d --force-recreate receiver >/dev/null 2>&1
 rm -rf "$TMP"
 [ $fail = 0 ] && echo "PASS: Gate 2 (explorer is optional)" || { echo "FAIL: Gate 2"; exit 1; }

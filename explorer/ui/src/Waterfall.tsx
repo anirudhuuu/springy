@@ -22,6 +22,13 @@ export function Waterfall({ trace }: { trace: TraceDetail }) {
         {e.sentence}
       </p>
 
+      {e.rollbackUnknown && (
+        <p className="gap" role="note">
+          This request failed after writing to the database. Whether those writes were rolled back is not recorded
+          by the current instrumentation (known gap). Do not assume the INSERT/UPDATE below was kept.
+        </p>
+      )}
+
       <div className="breakdown" aria-label="Time by category">
         {e.byCategory
           .filter((c) => c.share >= 0.005)

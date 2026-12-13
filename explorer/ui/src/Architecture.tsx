@@ -127,7 +127,7 @@ function EdgeView({ e, nodes, onClick }: { e: GraphEdge; nodes: Placed[]; onClic
   return (
     <g className={`edge${e.errors ? " edgeErr" : ""}${backgroundOnly ? " edgeBg" : ""}`} onClick={onClick}>
       <path d={`M${x1},${y1} C${mx},${y1} ${mx},${y2} ${x2},${y2}`} markerEnd="url(#arrow)" />
-      <text x={mx} y={(y1 + y2) / 2 - 6} textAnchor="middle">
+      <text x={x2 - 12} y={y2 - 7} textAnchor="end">
         {e.count} {unit} · p95 {f(e.p95Ms)} ms{e.errors ? ` · ${e.errors} err` : ""}{backgroundOnly ? " · background" : ""}
       </text>
     </g>

@@ -53,3 +53,27 @@ describe("explain (real slow-count trace from App A)", () => {
     expect(sum).toBeCloseTo(e.totalMs, 0);
   });
 });
+
+describe("honesty about gaps", () => {
+  it("attributes root self-time to untraced work, not 'http request code'", () => {
+    const e = explain([
+      span("root", null, 0, 100, { kind: "SERVER" }),
+      span("c", "root", 90, 95, { scope: "io.opentelemetry.spring-webmvc-6.0" }),
+    ]);
+    expect(e.sentence).toContain("is not covered by any traced step");
+  });
+  it("flags unknown rollback when a failed request wrote to the database", () => {
+    const e = explain([
+      span("root", null, 0, 10, { kind: "SERVER", attributes: { "http.response.status_code": 409 } }),
+      span("ins", "root", 1, 2, { kind: "CLIENT", attributes: { "db.system": "postgresql", "db.statement": "insert into t values (?)" } }),
+    ]);
+    expect(e.rollbackUnknown).toBe(true);
+  });
+  it("does not flag successful writes", () => {
+    const e = explain([
+      span("root", null, 0, 10, { kind: "SERVER", attributes: { "http.response.status_code": 201 } }),
+      span("ins", "root", 1, 2, { kind: "CLIENT", attributes: { "db.system": "postgresql", "db.statement": "insert into t values (?)" } }),
+    ]);
+    expect(e.rollbackUnknown).toBe(false);
+  });
+});

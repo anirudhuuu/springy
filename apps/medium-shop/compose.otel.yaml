@@ -1,0 +1,17 @@
+# Overlay: attach the agent + extension to both apps. Start the explorer first:
+#   docker compose -f ../../explorer/compose.yaml up -d --build
+#   docker compose -f compose.yaml -f compose.otel.yaml up -d --build
+x-otel: &otel
+  volumes:
+    - ../../explorer/agent-notes/lib/opentelemetry-javaagent.jar:/otel/opentelemetry-javaagent.jar:ro
+    - ../../explorer/agent-extension/target/springy-agent-extension.jar:/otel/springy-agent-extension.jar:ro
+  env_file: ../../explorer/agent-notes/otel.env
+  networks: [default, springy]
+
+services:
+  shop: *otel
+  inventory: *otel
+
+networks:
+  springy:
+    external: true

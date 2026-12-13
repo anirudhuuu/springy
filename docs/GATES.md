@@ -11,7 +11,8 @@ Each gate is a script you can run. Run them from `apps/simple-catalog` with the 
 | 3 | The UI explains a slow request | `scripts/gate3.sh` plus the human test below | ✅ automated · ⏳ human test |
 | 3.5 | Onboarding on an app we didn't write; startup cost; compared with Jaeger | `tools/onboard-petclinic.sh`, `tools/startup-overhead.sh` | ✅ onboarding · ⚠️ startup cost · ⏳ human comparison |
 | 4 | The graph comes from observed traffic; things never called are absent, not red | `scripts/gate4.sh` | ✅ pass |
-| 5–8 | App B, App C, overhead, privacy | not yet | ⏳ |
+| 5 | App B with the stock agent: 401, downstream HTTP, Redis, async, rollback | `apps/medium-shop/scripts/gate5.sh` | ✅ pass · 1 known gap (rollback) |
+| 6–8 | App C scenarios, overhead, privacy | not yet | ⏳ |
 
 ## Gate 3: human test
 
@@ -78,3 +79,25 @@ Honest read: on a simple slow-SQL case, Jaeger also makes the answer findable. O
 ![Architecture](gates/gate4-architecture.png)
 
 The app inspector lists the registered endpoints next to observed calls, so you can see which ones were never called. The database inspector lists its actual queries, with counts and p95. Database activity outside requests (connection-pool upkeep) is labelled "outside requests". It is not hidden and not mixed in with request traffic.
+
+## Gate 5 results (2026-12-14)
+
+All with the **stock agent** (plus our metadata extension). No custom Spring instrumentation.
+
+| Behaviour | Seen? | Detail |
+| --- | --- | --- |
+| 401 from Spring Security | ✅ | Request recorded with route and status 401. No filter-chain detail (expected). |
+| Downstream HTTP | ✅ | `shop-api` client span → `inventory` server span in **one trace**. The graph resolves it as app → app, and the 409 marks the edge as an error. |
+| Redis cache | ✅ | Miss: `GET`, SQL, `SET`. Hit: `GET` only. Key values are hidden. |
+| `@Async` | ✅ | The audit `INSERT` stays in the request's trace. |
+| Transaction rollback | ❌ **gap** | The timeline shows `INSERT shop_orders` with nothing saying it was undone. The database confirms the rollback. |
+| Service-layer methods | ❌ gap | `OrderService.place()` is not a span (seen since Gate 1). |
+
+Following the plan, we did not invent spans. Instead the UI now:
+- says outright when a failed request wrote to the database and the rollback isn't recorded
+- labels time not covered by any span as untraced work (Security filters, exception handling, JSON), instead of crediting it to "HTTP request code"
+
+![Rollback gap notice](gates/gate5-rollback-gap.png)
+![Architecture with App A and App B](gates/gate5-architecture.png)
+
+**This is the first real hole the stock agent can't fill.** It justifies the plan's first custom Spring instrumentation: transaction boundaries (begin, commit and rollback through `PlatformTransactionManager`), and possibly `@Service` method spans. Both fit the existing agent extension.

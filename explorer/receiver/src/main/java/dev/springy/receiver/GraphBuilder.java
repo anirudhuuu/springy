@@ -169,7 +169,8 @@ public final class GraphBuilder {
             case "mongodb" -> "MongoDB";
             default -> system;
         };
-        return "null".equals(db) ? pretty : pretty + " · " + db;
+        if ("redis".equals(system) || "null".equals(db) || db.matches("\\d+")) return pretty; // Redis db index is noise
+        return pretty + " · " + db;
     }
 
     private static String route(SpanRecord s) {

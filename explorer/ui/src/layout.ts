@@ -8,7 +8,7 @@ export interface Placed extends GraphNode {
 
 export const NODE_W = 190;
 export const NODE_H = 58;
-const COL_GAP = 180;
+const COL_GAP = 240;
 const ROW_GAP = 34;
 
 /**
@@ -28,9 +28,15 @@ export function layout(g: Graph): { nodes: Placed[]; width: number; height: numb
     }
   }
   const hasClients = g.nodes.some((n) => n.type === "clients");
-  const serviceCols = services.length ? Math.max(...depth.values()) + 1 : 0;
+  const base = hasClients ? 1 : 0;
+  const serviceCol = (id: string) => base + (depth.get(id) ?? 0);
+  // Dependencies sit one column right of the deepest app that calls them, not after every app.
+  const depCol = (id: string) => {
+    const callers = g.edges.filter((e) => e.to === id && depth.has(e.from)).map((e) => serviceCol(e.from));
+    return (callers.length ? Math.max(...callers) : base) + 1;
+  };
   const colOf = (n: GraphNode) =>
-    n.type === "clients" ? 0 : n.type === "service" ? (hasClients ? 1 : 0) + (depth.get(n.id) ?? 0) : (hasClients ? 1 : 0) + serviceCols;
+    n.type === "clients" ? 0 : n.type === "service" ? serviceCol(n.id) : depCol(n.id);
 
   const cols = new Map<number, GraphNode[]>();
   for (const n of [...g.nodes].sort((a, b) => a.label.localeCompare(b.label))) {

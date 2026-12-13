@@ -1,0 +1,34 @@
+# App B: medium-shop. Plain Spring Boot apps, no explorer code.
+services:
+  postgres:
+    image: postgres:16
+    environment: { POSTGRES_DB: shop, POSTGRES_USER: shop, POSTGRES_PASSWORD: shop }
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U shop -d shop"]
+      interval: 2s
+      retries: 20
+
+  redis:
+    image: redis:7
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      retries: 20
+
+  inventory:
+    build: ./inventory
+    environment:
+      INVENTORY_DELAY_MS: ${INVENTORY_DELAY_MS:-0}
+    ports: ["127.0.0.1:8091:8080"]
+
+  shop:
+    build: ./shop-api
+    environment:
+      DB_URL: jdbc:postgresql://postgres:5432/shop
+      REDIS_HOST: redis
+      INVENTORY_URL: http://inventory:8080
+    ports: ["127.0.0.1:8090:8080"]
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+      inventory: { condition: service_started }
