@@ -1,0 +1,22 @@
+# Overlay: attach the stock OTel Java agent to App A. No image or code change.
+#   docker compose -f compose.yaml -f compose.otel.yaml up -d
+# Jaeger is a TEMPORARY sanity check for Gate 1; our own receiver replaces it.
+services:
+  jaeger:
+    image: jaegertracing/jaeger:2.23.0
+    ports:
+      - "127.0.0.1:16686:16686"
+
+  app:
+    volumes:
+      - ../../explorer/agent-notes/lib/opentelemetry-javaagent.jar:/otel/opentelemetry-javaagent.jar:ro
+    environment:
+      JAVA_TOOL_OPTIONS: -javaagent:/otel/opentelemetry-javaagent.jar
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4318
+      OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
+      OTEL_METRICS_EXPORTER: none   # Jaeger takes traces only; our receiver will take metrics
+      OTEL_LOGS_EXPORTER: none
+      OTEL_BSP_SCHEDULE_DELAY: "500"
+    depends_on:
+      jaeger:
+        condition: service_started
