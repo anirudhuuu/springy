@@ -4,6 +4,7 @@
 #  2. Under memory pressure (export fixture, 128 MB heap), the slow export trace carries the overlapping
 #     stop-the-world pauses and the explanation names order-service's GC
 #  3. A small export under no pressure is NOT blamed on GC (no false positive)
+# ROWS=350000 shows the next stage: GC thrashing ending in OutOfMemoryError (also explained).
 # Needs: explorer stack + App C with compose.otel.yaml (agent extension with GC events).
 set -uo pipefail
 cd "$(dirname "$0")/.."
@@ -50,7 +51,7 @@ sys.exit(0 if not e["gc"] or e["gc"]["share"] < 0.4 else 1)' "$out" && ok "small
 fi
 
 echo "2) pressure: 4 concurrent large exports on a 128 MB heap"
-for i in 1 2 3 4; do curl -s -o /dev/null -w "     export $i -> %{http_code} in %{time_total}s\n" -H "$K" "$GW/api/orders/export?rows=350000" & done
+for i in 1 2 3 4; do curl -s -o /dev/null -w "     export $i -> %{http_code} in %{time_total}s\n" -H "$K" "$GW/api/orders/export?rows=${ROWS:-120000}" & done
 wait
 sleep 4   # GC batch flush (2 s) + span export
 

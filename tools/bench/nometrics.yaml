@@ -1,0 +1,5 @@
+# Diagnostic: traces only, no metrics export.
+services:
+  shop:
+    environment:
+      OTEL_METRICS_EXPORTER: none

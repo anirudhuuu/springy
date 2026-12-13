@@ -21,7 +21,7 @@ public final class Redactor {
     private static final Pattern JWT = Pattern.compile("\\beyJ[\\w-]+\\.[\\w-]+\\.[\\w-]+");
     private static final Pattern AUTH_SCHEME = Pattern.compile("(?i)\\b(bearer|basic)\\s+[\\w\\-.~+/=]{6,}");
     private static final Pattern KEY_VALUE = Pattern.compile(
-            "(?i)\\b(password|passwd|pwd|secret|token|api[-_]?key|access[-_]?key|authorization|cookie)(\"?\\s*[=:]\\s*\"?)[^\\s,;&\"'}]+");
+            "(?i)\\b([\\w.-]*(?:password|passwd|pwd|secret|token|api[-_]?key|access[-_]?key|authorization|cookie))(\"?\\s*[=:]\\s*\"?)[^\\s,;&\"'})]+");
     private static final Pattern EMAIL = Pattern.compile("[\\w.+-]+@[\\w-]+(?:\\.[\\w-]+)+");
     private static final Pattern LONG_NUMBER = Pattern.compile("(?<![\\w.])\\d(?:[ -]?\\d){12,18}(?![\\w.])");
 

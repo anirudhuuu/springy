@@ -101,14 +101,19 @@ assert s["retentionMinutes"] == 60, s["retentionMinutes"]
 assert s["persistence"] == "off", "recordings saved to disk by default: " + s["persistence"]
 print(f'  PASS  raw capture off; nothing saved to disk by default; retention {s["retentionMinutes"]} min; {s["attributesRedacted"]} attributes redacted at ingest')
 PY
+t0=$(python3 -c 'import time; print(int(time.time()*1000))')
 curl -s -X DELETE "$RECEIVER/api/data" >/dev/null
-python3 - "$RECEIVER" <<'PY' || fail=1
+python3 - "$RECEIVER" "$t0" <<'PY' || fail=1
 import json, sys, urllib.request
-r = sys.argv[1]
+r, t0 = sys.argv[1], float(sys.argv[2])
 get = lambda p: json.load(urllib.request.urlopen(r + p))
 traces, meta, metrics = get("/api/traces"), get("/api/spring-metadata"), get("/api/metrics?sinceMinutes=0")
-assert traces == [] and meta == {} and metrics == [], (len(traces), len(meta), len(metrics))
-print("  PASS  DELETE /api/data left traces, metadata and metrics empty")
+# Apps keep exporting (metrics every 2 s, metadata every 30 s): new data may arrive at once.
+# The guarantee is that nothing recorded before the delete survives it.
+old = [m["name"] for m in metrics if any(p[0] < t0 for p in m["points"])]
+old_traces = [t for t in traces if t["startNanos"] / 1e6 < t0]
+assert not old_traces and not old and meta == {}, (len(old_traces), old[:3], list(meta))
+print(f"  PASS  DELETE /api/data: nothing from before the delete survived ({len(metrics)} fresh metric series since)")
 PY
 
 rm -rf "$DUMP"

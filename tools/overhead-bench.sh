@@ -14,6 +14,7 @@ compose_for() {
     none) echo "-f compose.yaml" ;;
     agent) echo "-f compose.yaml -f compose.otel.yaml -f $ROOT/tools/bench/agent-only.yaml" ;;
     agent+ext) echo "-f compose.yaml -f compose.otel.yaml" ;;
+    *) echo "-f compose.yaml -f compose.otel.yaml -f $ROOT/tools/bench/$1.yaml" ;;  # agent+ext + tools/bench/<mode>.yaml
   esac
 }
 
@@ -23,16 +24,18 @@ run_mode() { # mode round
   curl -s -o /dev/null -u alice:wonderland "$SHOP/api/products/1"   # fill cache
   ab -q -k -n "$WARM" -c "$C" "$SHOP/api/products" >/dev/null 2>&1
   ab -q -k -n "$WARM" -c "$C" -A alice:wonderland "$SHOP/api/products/1" >/dev/null 2>&1
-  ab -q -k -n "$N" -c "$C" "$SHOP/api/products" > "$OUT/$1-sql-$2.txt" 2>&1
-  ab -q -k -n "$N" -c "$C" -A alice:wonderland "$SHOP/api/products/1" > "$OUT/$1-cache-$2.txt" 2>&1
+  case " $ENDPOINTS " in *" sql "*) ab -q -k -n "$N" -c "$C" "$SHOP/api/products" > "$OUT/$1-sql-$2.txt" 2>&1;; esac
+  case " $ENDPOINTS " in *" cache "*) ab -q -k -n "$N" -c "$C" -A alice:wonderland "$SHOP/api/products/1" > "$OUT/$1-cache-$2.txt" 2>&1;; esac
   echo "  round $2 $1 done"
 }
 
-for r in $(seq 1 "$ROUNDS"); do for m in none agent agent+ext; do run_mode "$m" "$r"; done; done
+MODES=${MODES:-none agent agent+ext}
+ENDPOINTS=${ENDPOINTS:-sql cache}
+for r in $(seq 1 "$ROUNDS"); do for m in $MODES; do run_mode "$m" "$r"; done; done
 # leave App B instrumented as before
 docker compose -f compose.yaml -f compose.otel.yaml up -d --force-recreate --no-deps shop >/dev/null 2>&1
 
-python3 - "$OUT" <<'PY'
+MODES="$MODES" python3 - "$OUT" <<'PY'
 import glob, os, re, statistics as st, sys
 d = sys.argv[1]
 def parse(f):
@@ -51,7 +54,7 @@ for ep, title in (("sql", "GET /api/products (SQL)"), ("cache", "GET /api/produc
     print(f"\n{title}")
     print(f"  {'mode':<10} {'p50 ms':>7} {'p95 ms':>7} {'p99 ms':>7} {'mean ms':>8} {'req/s':>8}  {'p95 vs none':>11} {'req/s vs none':>13} errors")
     base = None
-    for mode in ("none", "agent", "agent+ext"):
+    for mode in os.environ["MODES"].split():
         r = rows.get((ep, mode), [])
         if not r: continue
         med = {k: st.median(x[k] for x in r) for k in ("p50", "p95", "p99", "mean", "rps")}

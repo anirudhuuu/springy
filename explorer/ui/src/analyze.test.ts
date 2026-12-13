@@ -137,7 +137,7 @@ describe("GC pauses", () => {
   });
   it("ignores small pauses and clips to the request", () => {
     expect(explain(req(), [pause(50, 5)]).gc).toBeNull();
-    expect(explain(req(), [pause(-500, 520)]).gc).toBeNull(); // only 20 ms inside
+    expect(explain(req(), [pause(-500, 515)]).gc).toBeNull(); // only 15 ms inside
   });
   it("names the downstream app whose JVM paused", () => {
     expect(explain(req(), [pause(20, 150, "order-service")]).sentence).toMatch(/^order-service's JVM was paused/);

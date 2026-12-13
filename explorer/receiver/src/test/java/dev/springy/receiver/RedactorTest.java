@@ -49,4 +49,10 @@ class RedactorTest {
         assertTrue(out.contains("Caused by: java.sql.SQLException: timeout"));
         assertEquals("GET /api/items/{id}", Redactor.sanitize("http.route", "GET /api/items/{id}"));
     }
+
+    @Test void compoundSecretNamesAreScrubbed() {
+        String out = Redactor.scrubText("failed (gatewayToken=LEAK1) dbPassword: LEAK2 x_api_key=LEAK3 refresh-token=\"LEAK4\"");
+        for (String leak : new String[]{"LEAK1", "LEAK2", "LEAK3", "LEAK4"}) assertFalse(out.contains(leak), out);
+        assertTrue(out.contains("gatewayToken=[redacted])"), out);
+    }
 }

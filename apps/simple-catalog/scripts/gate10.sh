@@ -54,15 +54,21 @@ crash_restart
 after=$(snapshot)
 slow_after=$(cd "$UI" && RECEIVER=$RECEIVER node src/explain-cli.ts latest /api/items/slow-count | python3 -c 'import json,sys; print(json.load(sys.stdin)["sentence"])')
 n=$(echo "$before" | python3 -c 'import json,sys; print(len(json.load(sys.stdin)["traces"]))')
-if [ "$before" = "$after" ] && [ "$n" -ge 3 ]; then ok "$n traces, every span and the metadata identical after SIGKILL + restart"
-else bad "recording changed across restart"; diff <(echo "$before" | python3 -m json.tool) <(echo "$after" | python3 -m json.tool) | head -20; fi
+# New traces may arrive after the restart (pool upkeep, metadata resend); what existed must be identical.
+if python3 -c '
+import json,sys; b=json.loads(sys.argv[1]); a=json.loads(sys.argv[2])
+missing=[t for t in b["traces"] if a["traces"].get(t)!=b["traces"][t]]
+assert not missing and set(b["apps"])<=set(a["apps"]), (missing[:3], b["apps"], a["apps"])' "$before" "$after" && [ "$n" -ge 3 ]
+then ok "$n traces, every span and the metadata identical after SIGKILL + restart"
+else bad "recording changed across restart"; fi
 [ "$slow_before" = "$slow_after" ] && ok "explanation unchanged: $slow_after" || bad "explanation changed: '$slow_before' vs '$slow_after'"
 $EXPLORER logs receiver 2>&1 | grep -o 'restored .*' | tail -1 | sed 's/^/     /'
 
 echo "== 2. disk holds the redacted form only"
-hits=$($EXPLORER exec -T receiver sh -c 'cat /data/journal-*.jsonl' | grep -cE '4000 1234 5678 9010|4000123456789010|leak\.victim@example\.com|LEAKGW55aa' || true)
+disk=$($EXPLORER exec -T receiver sh -c 'cat /data/journal-*.jsonl')
+hits=$(printf '%s' "$disk" | grep -cE '4000 1234 5678 9010|4000123456789010|leak\.victim@example\.com|LEAKGW55aa' || true)
 [ "$hits" = 0 ] && ok "no card/email/token in journal files" || bad "$hits journal lines contain Gate 8 secrets"
-$EXPLORER exec -T receiver sh -c 'cat /data/journal-*.jsonl' | grep -q '\[number\] rejected for \[email\]' \
+printf '%s' "$disk" | grep -c '\[number\] rejected for \[email\]' >/dev/null \
   && ok "failure kept in masked form on disk" || bad "masked checkout failure not on disk"
 
 echo "== 3. deletes stick"
@@ -75,14 +81,16 @@ t, m = get("/api/traces"), get("/api/spring-metadata")
 assert t == [], f"{len(t)} traces came back"
 assert "simple-catalog" in m, list(m)
 PY
+t0=$(python3 -c 'import time; print(int(time.time()*1e9))')
 curl -s -X DELETE "$RECEIVER/api/data" >/dev/null
 crash_restart
-python3 - "$RECEIVER" <<'PY' && ok "DELETE /api/data: nothing comes back" || fail=1
+python3 - "$RECEIVER" "$t0" <<'PY' && ok "DELETE /api/data: nothing restored from disk, nothing older than the delete" || fail=1
 import json, sys, urllib.request
-r = sys.argv[1]; get = lambda p: json.load(urllib.request.urlopen(r + p))
+r, t0 = sys.argv[1], int(sys.argv[2]); get = lambda p: json.load(urllib.request.urlopen(r + p))
 s = get("/api/stats")
-assert get("/api/traces") == [] and get("/api/spring-metadata") == {}, "data came back"
-assert s["journalLinesRestored"] == 0, s["journalLinesRestored"]
+old = [t for t in get("/api/traces") if t["startNanos"] < t0]
+assert s["journalLinesRestored"] == 0, f'{s["journalLinesRestored"]} lines restored after delete'
+assert not old, f"{len(old)} pre-delete traces came back"
 PY
 
 echo "== 4. restore cost for a realistic recording"

@@ -4,3 +4,4 @@ services:
     environment:
       OTEL_JAVAAGENT_EXTENSIONS: ""
       SPRINGY_RECEIVER_URL: ""
+      OTEL_TRACES_SAMPLER: parentbased_always_on   # the springy sampler lives in the extension
