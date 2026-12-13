@@ -11,7 +11,8 @@ public final class GraphBuilder {
     public record Node(String id, String type, String label, String system, Map<String, Object> stats) {}
 
     public record Edge(String from, String to, String type, long count, long errors, long fromRequests,
-                       long background, double p50Ms, double p95Ms, double ratePerMin, List<Map<String, Object>> top) {}
+                       long background, double p50Ms, double p95Ms, double ratePerMin, List<Map<String, Object>> top,
+                       Map<String, Object> pool) {}
 
     private static final class Acc {
         final List<Double> durations = new ArrayList<>();
@@ -27,12 +28,31 @@ public final class GraphBuilder {
      */
     public static Map<String, Object> build(Collection<List<SpanRecord>> traces, Set<String> knownApps,
                                             long sinceNanos, String onlyApp) {
+        return build(traces, knownApps, sinceNanos, onlyApp, null);
+    }
+
+    /** @param metrics optional: annotates database edges with connection-pool usage */
+    public static Map<String, Object> build(Collection<List<SpanRecord>> traces, Set<String> knownApps,
+                                            long sinceNanos, String onlyApp, MetricStore metrics) {
         Map<String, Node> nodes = new LinkedHashMap<>();
         Map<String, Acc> edges = new LinkedHashMap<>();
         Map<String, Acc> serviceIn = new HashMap<>();
+        Map<String, Map<String, Integer>> routeCounts = new HashMap<>();
         long minStart = Long.MAX_VALUE, maxEnd = Long.MIN_VALUE;
 
         for (String app : knownApps) nodes.put("service:" + app, service(app));
+
+        // Learn host:port -> traced app from calls that did reach a traced server, so calls to the
+        // same host that failed before reaching it (app down, starting) are still drawn to that app.
+        Map<String, String> hostToService = new HashMap<>();
+        for (List<SpanRecord> trace : traces) {
+            Map<String, SpanRecord> serverChild = new HashMap<>();
+            for (SpanRecord s : trace) if ("SERVER".equals(s.kind()) && s.parentSpanId() != null) serverChild.put(s.parentSpanId(), s);
+            for (SpanRecord s : trace) {
+                SpanRecord srv = serverChild.get(s.spanId());
+                if ("CLIENT".equals(s.kind()) && srv != null) hostToService.put(hostPort(s.attributes()), srv.serviceName());
+            }
+        }
 
         for (List<SpanRecord> trace : traces) {
             Map<String, SpanRecord> byId = new HashMap<>();
@@ -54,6 +74,7 @@ public final class GraphBuilder {
                 if ("SERVER".equals(s.kind())) {
                     nodes.putIfAbsent(svc, service(s.serviceName()));
                     Acc in = serviceIn.computeIfAbsent(svc, k -> new Acc());
+                    routeCounts.computeIfAbsent(svc, k -> new TreeMap<>()).merge(route(s), 1, Integer::sum);
                     in.durations.add(s.durationMillis());
                     Object status = a.get("http.response.status_code");
                     if (error || (status instanceof Number n && n.intValue() >= 500)) in.errors++;
@@ -62,6 +83,14 @@ public final class GraphBuilder {
                         nodes.putIfAbsent("clients", new Node("clients", "clients", "Clients", null, new LinkedHashMap<>()));
                         add(edges, "clients", svc, "http", s, error, true, route(s));
                     }
+                    continue;
+                }
+                if ("CONSUMER".equals(s.kind()) && s.attributes().get("messaging.system") != null) {
+                    String dest = String.valueOf(first(a, "messaging.destination.name", "messaging.destination"));
+                    String id = "messaging:" + a.get("messaging.system") + ":" + dest;
+                    nodes.putIfAbsent(svc, service(s.serviceName()));
+                    nodes.putIfAbsent(id, new Node(id, "messaging", a.get("messaging.system") + " · " + dest, String.valueOf(a.get("messaging.system")), new LinkedHashMap<>()));
+                    add(edges, id, svc, "messaging", s, error, true, s.name());
                     continue;
                 }
                 if (!"CLIENT".equals(s.kind()) && !"PRODUCER".equals(s.kind())) continue;
@@ -85,10 +114,12 @@ public final class GraphBuilder {
                     add(edges, svc, id, "messaging", s, error, inRequest, s.name());
                 } else if (first(a, "http.request.method", "http.method") != null) {
                     SpanRecord server = serverChildOf.get(s.spanId());
+                    String known = hostToService.get(hostPort(a));
                     String to;
-                    if (server != null) { // resolved: the callee is a traced app
-                        to = "service:" + server.serviceName();
-                        nodes.putIfAbsent(to, service(server.serviceName()));
+                    if (server != null || known != null) { // the callee is a traced app
+                        String callee = server != null ? server.serviceName() : known;
+                        to = "service:" + callee;
+                        nodes.putIfAbsent(to, service(callee));
                     } else {
                         String host = String.valueOf(first(a, "server.address", "net.peer.name"));
                         Object port = first(a, "server.port", "net.peer.port");
@@ -122,7 +153,8 @@ public final class GraphBuilder {
                     });
             edgeList.add(new Edge(k[0], k[1], k[2], acc.durations.size(), acc.errors, acc.fromRequests, acc.background,
                     pct(acc.durations, 50), pct(acc.durations, 95),
-                    windowMin == 0 ? 0 : acc.durations.size() / windowMin, top));
+                    windowMin == 0 ? 0 : acc.durations.size() / windowMin, top,
+                    "database".equals(k[2]) && metrics != null ? pool(metrics, k[0], k[1], sinceNanos) : null));
         }
         for (Map.Entry<String, Acc> e : serviceIn.entrySet()) {
             Node n = nodes.get(e.getKey());
@@ -130,6 +162,7 @@ public final class GraphBuilder {
             n.stats().put("errors", e.getValue().errors);
             n.stats().put("p95Ms", pct(e.getValue().durations, 95));
             n.stats().put("ratePerMin", windowMin == 0 ? 0 : e.getValue().durations.size() / windowMin);
+            n.stats().put("routes", routeCounts.getOrDefault(e.getKey(), Map.of()));
         }
 
         if (onlyApp != null && !onlyApp.isBlank()) {
@@ -154,6 +187,39 @@ public final class GraphBuilder {
         if (error) acc.errors++;
         if (fromRequest) acc.fromRequests++; else acc.background++;
         acc.byOperation.computeIfAbsent(op, k -> new ArrayList<>()).add(s.durationMillis());
+    }
+
+    /**
+     * Hikari reports pool.name like "postgres:5432/orders": match it to the edge's db host and name.
+     * Returns latest and peak used / max / pending over the window, or null if no pool metrics.
+     */
+    static Map<String, Object> pool(MetricStore metrics, String fromId, String dbId, long sinceNanos) {
+        String service = fromId.substring("service:".length());
+        String rest = dbId.substring(dbId.indexOf(':', 3) + 1);           // "<db>@<host>"
+        String db = rest.substring(0, rest.lastIndexOf('@')), host = rest.substring(rest.lastIndexOf('@') + 1);
+        Map<String, Object> out = null;
+        for (Map<String, Object> m : metrics.query(service, "db.client.connection", sinceNanos)) {
+            @SuppressWarnings("unchecked") Map<String, String> a = (Map<String, String>) m.get("attributes");
+            String pool = a.getOrDefault("pool.name", a.getOrDefault("db.client.connection.pool.name", ""));
+            if (!(pool.startsWith(host + ":") || pool.startsWith(host + "/")) || !pool.endsWith("/" + db)) continue;
+            if (out == null) { out = new LinkedHashMap<>(); out.put("name", pool); }
+            String name = (String) m.get("name"), state = a.getOrDefault("state", a.get("db.client.connection.state"));
+            String key = switch (name) {
+                case "db.client.connections.max", "db.client.connection.max" -> "max";
+                case "db.client.connections.pending_requests", "db.client.connection.pending_requests" -> "pending";
+                case "db.client.connections.usage", "db.client.connection.count" -> "used".equals(state) ? "used" : null;
+                case "db.client.connections.timeouts", "db.client.connection.timeouts" -> "timeouts";
+                default -> null;
+            };
+            if (key == null) continue;
+            out.put(key, m.get("latest"));
+            out.put(key + "Peak", m.get("max"));
+        }
+        return out;
+    }
+
+    private static String hostPort(Map<String, Object> a) {
+        return first(a, "server.address", "net.peer.name") + ":" + first(a, "server.port", "net.peer.port");
     }
 
     private static Node service(String name) {

@@ -27,6 +27,7 @@ public final class Processor implements Runnable {
     private final SpanStore store;
     private final Stats stats;
     private final long debugDelayMs;
+    final MetricStore metrics = new MetricStore();
     /** Latest Spring metadata per app name (bounded by number of apps). */
     final Map<String, JsonNode> springMetadata = new ConcurrentHashMap<>();
 
@@ -61,7 +62,10 @@ public final class Processor implements Runnable {
     void handle(Envelope e) throws Exception {
         switch (e.signal()) {
             case TRACES -> ingestTraces(ExportTraceServiceRequest.parseFrom(e.body()));
-            case METRICS -> { ExportMetricsServiceRequest.parseFrom(e.body()); stats.metricBatches.incrementAndGet(); }
+            case METRICS -> {
+                metrics.ingest(ExportMetricsServiceRequest.parseFrom(e.body()).getResourceMetricsList());
+                stats.metricBatches.incrementAndGet();
+            }
             case LOGS -> { ExportLogsServiceRequest.parseFrom(e.body()); stats.logBatches.incrementAndGet(); }
             case SPRING_METADATA -> ingestSpringMetadata(JSON.readTree(e.body()));
         }

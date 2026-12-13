@@ -110,3 +110,11 @@ tr.hot { background: #fff4e6; }
 .rbtag { background: #862e9c; color: #fff; }
 .cat-service { background: #9c36b5; }
 :root { --c-service: #9c36b5; }
+.finding { margin: 0 0 10px; padding: 8px 12px; background: #fff9db; border-left: 4px solid #f08c00; }
+.finding .sql { display: block; margin-top: 4px; }
+.warntag { background: #f08c00; color: #fff; }
+.poolLine { font-size: 12px; margin: 2px 0 6px; }
+.poolLine.warn, .warnText { color: #b02a00; fill: #b02a00; font-weight: 600; }
+.warnRow td { color: #b02a00; }
+.spark { fill: none; stroke: #4c6ef5; stroke-width: 1.5; }
+.sparkMax { stroke: #c92a2a; stroke-dasharray: 3 2; stroke-width: 1; }

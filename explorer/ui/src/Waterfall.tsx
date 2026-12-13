@@ -22,6 +22,12 @@ export function Waterfall({ trace }: { trace: TraceDetail }) {
         {e.sentence}
       </p>
 
+      {e.findings.map((x) => (
+        <p key={x.sql} className="finding" role="note">
+          <strong>{x.message}</strong>
+          <span className="sql">{x.sql}</span>
+        </p>
+      ))}
       {e.rollbackUnknown && (
         <p className="gap" role="note">
           This request failed after writing to the database. Whether those writes were rolled back is not recorded
@@ -57,6 +63,7 @@ export function Waterfall({ trace }: { trace: TraceDetail }) {
               n={n}
               scale={span}
               hot={n.span.spanId === e.hotspot?.span.spanId}
+              repeated={e.findings.find((x) => x.sql === n.detail?.replace(/\s+/g, " ").trim())?.count}
               open={open === n.span.spanId}
               onToggle={() => setOpen(open === n.span.spanId ? null : n.span.spanId)}
             />
@@ -67,7 +74,7 @@ export function Waterfall({ trace }: { trace: TraceDetail }) {
   );
 }
 
-function Row(props: { n: Node; scale: number; hot: boolean; open: boolean; onToggle: () => void }) {
+function Row(props: { n: Node; scale: number; hot: boolean; repeated?: number; open: boolean; onToggle: () => void }) {
   const { n, scale } = props;
   const left = (n.offsetMs / scale) * 100;
   const width = Math.max((n.durationMs / scale) * 100, 0.3);
@@ -79,6 +86,7 @@ function Row(props: { n: Node; scale: number; hot: boolean; open: boolean; onTog
           <span className={`tag cat-${n.category}`}>{CATEGORY_LABEL[n.category]}</span> {n.label}
           {props.hot && <span className="hotlabel"> ◀ slowest step</span>}
           {n.error && <span className="tag errtag">error</span>}
+          {props.repeated && <span className="tag warntag">×{props.repeated} same query</span>}
           {n.rolledBack && <span className="tag rbtag" title="This write was inside a transaction that rolled back">↺ rolled back</span>}
           {n.detail && <div className="sql">{n.detail}</div>}
         </td>

@@ -34,7 +34,7 @@ export interface GraphNode {
   type: "clients" | "service" | "database" | "external-http" | "messaging";
   label: string;
   system: string | null;
-  stats: { requests?: number; errors?: number; p95Ms?: number; ratePerMin?: number };
+  stats: { requests?: number; errors?: number; p95Ms?: number; ratePerMin?: number; routes?: Record<string, number> };
 }
 
 export interface GraphEdge {
@@ -49,7 +49,31 @@ export interface GraphEdge {
   p95Ms: number;
   ratePerMin: number;
   top: { operation: string; count: number; p95Ms: number; totalMs: number }[];
+  pool: PoolUsage | null;
 }
+
+export interface PoolUsage {
+  name: string;
+  used?: number;
+  usedPeak?: number;
+  max?: number;
+  pending?: number;
+  pendingPeak?: number;
+}
+
+export interface MetricSeries {
+  service: string;
+  name: string;
+  unit: string;
+  attributes: Record<string, string>;
+  latest: number;
+  max: number;
+  points: [number, number][];
+}
+
+/** Pool is "saturated" if it hit max or anyone had to wait in the window. */
+export const poolAlert = (p: PoolUsage | null | undefined) =>
+  !!p && ((p.max != null && (p.usedPeak ?? 0) >= p.max) || (p.pendingPeak ?? 0) > 0);
 
 export interface Graph {
   nodes: GraphNode[];
@@ -70,5 +94,7 @@ export const api = {
   spring: () => get<Record<string, SpringContext[]>>("/api/spring-metadata"),
   graph: (sinceMinutes: number, app: string) =>
     get<Graph>(`/api/graph?sinceMinutes=${sinceMinutes}${app ? `&app=${encodeURIComponent(app)}` : ""}`),
+  metrics: (service: string, minutes = 5) =>
+    get<MetricSeries[]>(`/api/metrics?service=${encodeURIComponent(service)}&sinceMinutes=${minutes}`),
   clear: () => fetch("/api/traces", { method: "DELETE" }),
 };

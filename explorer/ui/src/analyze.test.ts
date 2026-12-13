@@ -90,3 +90,32 @@ describe("transactions", () => {
     expect(rows.find((r) => r.span.spanId === "tx")?.category).toBe("transaction");
   });
 });
+
+describe("N+1 detection", () => {
+  it("flags the same SQL repeated in one request", () => {
+    const sql = { kind: "CLIENT", attributes: { "db.system": "postgresql", "db.statement": "select * from order_lines where order_id=?" } };
+    const spans = [span("root", null, 0, 100, { kind: "SERVER" })];
+    for (let i = 0; i < 12; i++) spans.push(span(`q${i}`, "root", i * 5, i * 5 + 2, sql));
+    const e = explain(spans);
+    expect(e.findings).toHaveLength(1);
+    expect(e.findings[0].count).toBe(12);
+  });
+  it("does not flag a few repeats", () => {
+    const sql = { kind: "CLIENT", attributes: { "db.system": "postgresql", "db.statement": "select 1" } };
+    expect(explain([span("root", null, 0, 10, { kind: "SERVER" }), span("a", "root", 1, 2, sql), span("b", "root", 3, 4, sql)]).findings).toHaveLength(0);
+  });
+});
+
+describe("failure root cause", () => {
+  it("finds the deepest exception and its Caused by", () => {
+    const ex = (type: string, msg: string, stack = "") => ({ events: [{ name: "exception", timeNanos: 0, attributes: { "exception.type": type, "exception.message": msg, "exception.stacktrace": stack } }] });
+    const stack = "org.springframework.transaction.CannotCreateTransactionException: Could not open JPA EntityManager\n\tat x\nCaused by: org.hibernate.exception.JDBCConnectionException: Unable to acquire JDBC Connection\nCaused by: java.sql.SQLTransientConnectionException: HikariPool-1 - Connection is not available, request timed out after 2001ms.\n\tat y";
+    const e = explain([
+      span("root", null, 0, 100, { kind: "SERVER", attributes: { "http.response.status_code": 500 }, statusCode: "ERROR", ...ex("X", "outer") }),
+      span("tx", "root", 1, 99, { statusCode: "ERROR", attributes: { "springy.kind": "transaction" }, ...ex("org.springframework.transaction.CannotCreateTransactionException", "Could not open JPA EntityManager", stack) }),
+    ]);
+    expect(e.failure?.type).toBe("SQLTransientConnectionException");
+    expect(e.failure?.message).toContain("Connection is not available");
+    expect(e.sentence).toMatch(/^Failed \(500\) in tx: SQLTransientConnectionException/);
+  });
+});

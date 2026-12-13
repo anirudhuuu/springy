@@ -163,7 +163,13 @@ public final class ReceiverMain {
             } else if (path.equals("/api/graph") && method.equals("GET")) {
                 long sinceMin = Long.parseLong(q.getOrDefault("sinceMinutes", "0"));
                 long since = sinceMin <= 0 ? 0 : System.currentTimeMillis() * 1_000_000L - sinceMin * 60_000_000_000L;
-                sendJson(ex, 200, GraphBuilder.build(store.all(), processor.springMetadata.keySet(), since, q.get("app")));
+                sendJson(ex, 200, GraphBuilder.build(store.all(), processor.springMetadata.keySet(), since, q.get("app"), processor.metrics));
+            } else if (path.equals("/api/metrics/names") && method.equals("GET")) {
+                sendJson(ex, 200, processor.metrics.names(q.get("service")));
+            } else if (path.equals("/api/metrics") && method.equals("GET")) {
+                long sinceMin = Long.parseLong(q.getOrDefault("sinceMinutes", "5"));
+                long since = sinceMin <= 0 ? 0 : System.currentTimeMillis() * 1_000_000L - sinceMin * 60_000_000_000L;
+                sendJson(ex, 200, processor.metrics.query(q.get("service"), q.get("prefix"), since));
             } else if (path.equals("/api/spring-metadata") && method.equals("GET")) {
                 sendJson(ex, 200, processor.springMetadata);
             } else {
@@ -229,6 +235,8 @@ public final class ReceiverMain {
         m.put("tracesStored", store.traceCount());
         m.put("attributesRedacted", stats.attributesRedacted.get());
         m.put("metricBatches", stats.metricBatches.get());
+        m.put("metricSeries", processor.metrics.seriesCount());
+        m.put("metricSeriesDropped", processor.metrics.droppedSeries());
         m.put("logBatches", stats.logBatches.get());
         m.put("springMetadataDocs", stats.springMetadataDocs.get());
         m.put("heapUsedBytes", rt.totalMemory() - rt.freeMemory());

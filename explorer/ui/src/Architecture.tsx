@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
-import { api, type Graph, type GraphEdge, type GraphNode, type SpringContext } from "./api.ts";
+import { api, poolAlert, type Graph, type GraphEdge, type GraphNode, type SpringContext } from "./api.ts";
+import { Runtime } from "./Runtime.tsx";
 import { layout, NODE_H, NODE_W, type Placed } from "./layout.ts";
 
 const RANGES = [
@@ -83,7 +84,8 @@ export function Architecture(props: { spring: Record<string, SpringContext[]> })
                         onClick={() => setSelected(e.to)} />
             ))}
             {placed.nodes.map((n) => (
-              <NodeView key={n.id} n={n} selected={n.id === selected} onClick={() => setSelected(n.id)} />
+              <NodeView key={n.id} n={n} selected={n.id === selected} onClick={() => setSelected(n.id)}
+                        poolWarning={graph!.edges.find((e) => e.to === n.id && poolAlert(e.pool))?.pool ?? null} />
             ))}
           </svg>
         ) : (
@@ -97,21 +99,25 @@ export function Architecture(props: { spring: Record<string, SpringContext[]> })
   );
 }
 
-function NodeView({ n, selected, onClick }: { n: Placed; selected: boolean; onClick: () => void }) {
+function NodeView({ n, selected, onClick, poolWarning }: {
+  n: Placed; selected: boolean; onClick: () => void; poolWarning: import("./api.ts").PoolUsage | null;
+}) {
   const s = n.stats;
-  const sub =
+  const sub = poolWarning
+    ? `⚠ pool ${poolWarning.usedPeak ?? "?"}/${poolWarning.max ?? "?"}${poolWarning.pendingPeak ? ` · ${poolWarning.pendingPeak} waiting` : ""}`
+    :
     n.type === "service"
       ? s.requests
         ? `${s.requests} req · p95 ${f(s.p95Ms ?? 0)} ms${s.errors ? ` · ${s.errors} errors` : ""}`
         : "connected, no requests yet"
       : TYPE_LABEL[n.type];
   return (
-    <g className={`node node-${n.type}${selected ? " selected" : ""}${s.errors ? " hasErr" : ""}`}
+    <g className={`node node-${n.type}${selected ? " selected" : ""}${s.errors || poolWarning ? " hasErr" : ""}`}
        transform={`translate(${n.x},${n.y})`} onClick={onClick} tabIndex={0}
        onKeyDown={(e) => e.key === "Enter" && onClick()} role="button" aria-label={`${TYPE_LABEL[n.type]} ${n.label}`}>
       <rect width={NODE_W} height={NODE_H} rx={8} />
       <text x={12} y={23} className="nodeTitle">{n.label.length > 24 ? n.label.slice(0, 23) + "…" : n.label}</text>
-      <text x={12} y={43} className="nodeSub">{sub}</text>
+      <text x={12} y={43} className={poolWarning ? "nodeSub warnText" : "nodeSub"}>{sub}</text>
     </g>
   );
 }
@@ -125,10 +131,11 @@ function EdgeView({ e, nodes, onClick }: { e: GraphEdge; nodes: Placed[]; onClic
   const unit = e.type === "database" ? "queries" : e.type === "messaging" ? "messages" : "calls";
   const backgroundOnly = e.fromRequests === 0;
   return (
-    <g className={`edge${e.errors ? " edgeErr" : ""}${backgroundOnly ? " edgeBg" : ""}`} onClick={onClick}>
+    <g className={`edge${e.errors || poolAlert(e.pool) ? " edgeErr" : ""}${backgroundOnly ? " edgeBg" : ""}`} onClick={onClick}>
       <path d={`M${x1},${y1} C${mx},${y1} ${mx},${y2} ${x2},${y2}`} markerEnd="url(#arrow)" />
       <text x={x2 - 12} y={y2 - 7} textAnchor="end">
         {e.count} {unit} · p95 {f(e.p95Ms)} ms{e.errors ? ` · ${e.errors} err` : ""}{backgroundOnly ? " · background" : ""}
+        {e.pool && e.pool.max != null ? ` · pool ${e.pool.usedPeak ?? 0}/${e.pool.max}` : ""}
       </text>
     </g>
   );
@@ -149,6 +156,7 @@ function Inspector({ n, graph, spring }: { n: Placed; graph: Graph; spring: Reco
           {f(n.stats.ratePerMin ?? 0)}/min
         </p>
       )}
+      {n.type === "service" && <Runtime service={n.label} />}
       {ctx && (
         <>
           <p className="muted">
@@ -161,7 +169,7 @@ function Inspector({ n, graph, spring }: { n: Placed; graph: Graph; spring: Reco
               {[...ctx.mappings]
                 .sort((a, b) => a.patterns[0].localeCompare(b.patterns[0]) || a.methods.join().localeCompare(b.methods.join()))
                 .map((m, i) => {
-                  const calls = callsTo(m, incoming);
+                  const calls = callsTo(m, n.stats.routes ?? {});
                   return (
                     <tr key={i} className={calls ? "" : "muted"}>
                       <td className="mono">
@@ -190,14 +198,12 @@ function Inspector({ n, graph, spring }: { n: Placed; graph: Graph; spring: Reco
   );
 }
 
-/** Observed calls for a registered mapping, matched on "METHOD route" from incoming edges. */
-function callsTo(m: SpringContext["mappings"][number], incoming: GraphEdge[]): number {
+/** Observed calls for a registered mapping, from the app's own server spans ("METHOD route" → count). */
+function callsTo(m: SpringContext["mappings"][number], routes: Record<string, number>): number {
   let n = 0;
-  for (const e of incoming) {
-    for (const o of e.top) {
-      const [verb, route] = o.operation.split(" ");
-      if (m.patterns.includes(route) && (m.methods.length === 0 || m.methods.includes(verb))) n += o.count;
-    }
+  for (const [op, count] of Object.entries(routes)) {
+    const [verb, route] = op.split(" ");
+    if (m.patterns.includes(route) && (m.methods.length === 0 || m.methods.includes(verb))) n += count;
   }
   return n;
 }
@@ -210,6 +216,12 @@ function EdgeDetail({ e, other }: { e: GraphEdge; other: string }) {
         {e.errors > 0 && <span className="tag errtag">{e.errors} errors</span>}
         {e.background > 0 && <span className="tag">{e.background} outside requests</span>}
       </div>
+      {e.pool && (
+        <div className={poolAlert(e.pool) ? "poolLine warn" : "poolLine"}>
+          Connection pool {e.pool.name}: {e.pool.used ?? "?"}/{e.pool.max ?? "?"} in use now · peak {e.pool.usedPeak ?? "?"}
+          {e.pool.pendingPeak ? ` · up to ${e.pool.pendingPeak} requests waited for a connection` : " · nobody waited"}
+        </div>
+      )}
       <table className="ops">
         <tbody>
           {e.top.map((o) => (

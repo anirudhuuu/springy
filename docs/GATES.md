@@ -12,7 +12,8 @@ Each gate is a script you can run. Run them from `apps/simple-catalog` with the 
 | 3.5 | Onboarding on an app we didn't write; startup cost; compared with Jaeger | `tools/onboard-petclinic.sh`, `tools/startup-overhead.sh` | ✅ onboarding · ⚠️ startup cost · ⏳ human comparison |
 | 4 | The graph comes from observed traffic; things never called are absent, not red | `scripts/gate4.sh` | ✅ pass |
 | 5 | App B: 401, downstream HTTP, Redis, async, rollback, service layer | `apps/medium-shop/scripts/gate5.sh` | ✅ pass (rollback and service gaps closed by the extension) |
-| 6–8 | App C scenarios, overhead, privacy | not yet | ⏳ |
+| 6 | PRD failure table as scripted scenarios on App C | `apps/large-orders/scripts/gate6.sh` | ✅ pass (6 verified, 2 skipped by design) |
+| 7–8 | Overhead benchmark, privacy defaults | not yet | ⏳ |
 
 ## Gate 3: human test
 
@@ -117,3 +118,37 @@ Gate 5 found the first holes the stock agent can't fill, so this is the plan's f
 Startup cost on App A with the bigger extension: +2.9 s over no agent, the same as before. App A Gates 1, 1.5, 3 and 4 still pass.
 
 Still open: Spring Security filter-chain detail (why a 401 happened). It's the next candidate if user tests ask for it.
+
+## Gate 6 results (2026-12-14)
+
+App C: `api-gateway → order-service → payment-service`, Postgres (pool 10), and Kafka. `gate6.sh` drives each scenario and checks it with the explorer's own API and analysis code, the same code the UI uses.
+
+| PRD scenario | Result | What the explorer says |
+| --- | --- | --- |
+| Slow API | ✅ | "Most of this 459 ms request was spent in controller code: PaymentController.authorize spent 404 ms in its own work (88%)", found two apps downstream of the gateway |
+| N+1 | ✅ | "N+1 pattern: the same query ran 55 times in this request", with the SQL. Same-query rows are tagged ×N. |
+| Pool exhausted | ✅ | The DB edge and app show the pool **saturated: peak 10/10, 20 waiting**, with a chart. Failed requests lead with the root cause: "Failed (500) in @Transactional OrderService.report: SQLTransientConnectionException: HikariPool-1 - Connection is not available, request timed out after 2000ms" |
+| 401 | ✅ | Recorded as a failed request at the gateway |
+| Downed payment-service | ✅ | Failed client span (`ConnectException`); edge `order-service → payment-service` has errors |
+| Cache miss | ⏭ | Covered by App B, Gate 5 |
+| Kafka consumer failure | ✅ | `publish → process` traced across apps in one trace. The poison message shows failed consumer spans (`IllegalStateException`, plus 1 retry). Graph: `order-service → kafka · orders.placed → payment-service` |
+| High allocation / GC | ⏭ | GC charts are P1. Heap, CPU and thread metrics are shown (JVM-01/02) |
+
+Built for this gate:
+- The receiver stores **metrics**: pool and JVM gauges, latest value plus 5 minutes of history, capped at 5,000 series.
+- **Database edges carry Hikari pool usage.** The pool name is matched to the database host and name.
+- An inspector **Runtime** panel shows heap, CPU, threads and pools.
+- **N+1 detection**: 5 or more identical SQL statements in one request.
+- **Failure root cause**: the deepest span that recorded an exception, plus the last `Caused by:` in its stack trace.
+- The graph now draws the Kafka consumer side. Failed calls to a host known to be a traced app are drawn to that app, not to a phantom external node.
+- Endpoint call counts come from the app's own requests, so calls through a gateway are counted correctly.
+
+![N+1](gates/gate6-n-plus-one.png)
+![Pool root cause](gates/gate6-pool-root-cause.png)
+![Pool saturation](gates/gate6-architecture-pool.png)
+
+Findings about the apps, made visible by the explorer:
+- With payment-service down, one order took **71 s**: `RestClient` has no connect timeout.
+- Pool timeouts show up as Spring's `CannotCreateTransactionException`. Only the stack trace has the real cause, which is why root-cause extraction matters.
+
+Known UI limits: edges that skip a column run behind nodes, and large graphs need scrolling. Grouping and filtering are needed before bigger systems.

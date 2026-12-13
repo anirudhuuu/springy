@@ -65,4 +65,49 @@ class GraphBuilderTest {
     @Test void percentiles() {
         assertEquals(95.0, GraphBuilder.pct(new ArrayList<>(java.util.stream.DoubleStream.iterate(1, d -> d + 1).limit(100).boxed().toList()), 95));
     }
+
+    @Test void failedCallsToAKnownHostGoToThatApp() {
+        Map<String, Object> call = Map.of("http.request.method", "POST", "server.address", "orders", "server.port", 8080);
+        List<List<SpanRecord>> traces = List.of(
+                List.of(s("t1", "1", null, "SERVER", "gw", PING), s("t1", "2", "1", "CLIENT", "gw", call), s("t1", "3", "2", "SERVER", "orders", PING)),
+                List.of(s("t2", "4", null, "SERVER", "gw", PING), s("t2", "5", "4", "CLIENT", "gw", call))); // orders was down
+        Set<String> e = edgeIds(GraphBuilder.build(traces, Set.of(), 0, null));
+        assertFalse(e.stream().anyMatch(x -> x.contains("http:orders")), e.toString());
+        assertTrue(e.contains("service:gw->service:orders"));
+    }
+
+    @Test void kafkaConsumerSideIsDrawn() {
+        Map<String, Object> msg = Map.of("messaging.system", "kafka", "messaging.destination.name", "orders.placed");
+        List<List<SpanRecord>> traces = List.of(List.of(
+                s("t", "1", null, "SERVER", "orders", PING), s("t", "2", "1", "PRODUCER", "orders", msg), s("t", "3", "2", "CONSUMER", "payments", msg)));
+        Set<String> e = edgeIds(GraphBuilder.build(traces, Set.of(), 0, null));
+        assertTrue(e.contains("service:orders->messaging:kafka:orders.placed"));
+        assertTrue(e.contains("messaging:kafka:orders.placed->service:payments"));
+    }
+
+    @Test void databaseEdgeCarriesPoolUsage() {
+        MetricStore ms = new MetricStore();
+        var gauge = io.opentelemetry.proto.metrics.v1.Metric.newBuilder().setName("db.client.connections.usage")
+                .setGauge(io.opentelemetry.proto.metrics.v1.Gauge.newBuilder().addDataPoints(
+                        io.opentelemetry.proto.metrics.v1.NumberDataPoint.newBuilder().setTimeUnixNano(5).setAsInt(10)
+                                .addAttributes(kv("pool.name", "postgres:5432/catalog")).addAttributes(kv("state", "used"))));
+        var max = io.opentelemetry.proto.metrics.v1.Metric.newBuilder().setName("db.client.connections.max")
+                .setGauge(io.opentelemetry.proto.metrics.v1.Gauge.newBuilder().addDataPoints(
+                        io.opentelemetry.proto.metrics.v1.NumberDataPoint.newBuilder().setTimeUnixNano(5).setAsInt(10)
+                                .addAttributes(kv("pool.name", "postgres:5432/catalog"))));
+        ms.ingest(List.of(io.opentelemetry.proto.metrics.v1.ResourceMetrics.newBuilder()
+                .setResource(io.opentelemetry.proto.resource.v1.Resource.newBuilder().addAttributes(kv("service.name", "catalog")))
+                .addScopeMetrics(io.opentelemetry.proto.metrics.v1.ScopeMetrics.newBuilder().addMetrics(gauge).addMetrics(max)).build()));
+        List<List<SpanRecord>> traces = List.of(List.of(s("t", "1", null, "SERVER", "catalog", PING), s("t", "2", "1", "CLIENT", "catalog", SQL)));
+        GraphBuilder.Edge db = ((List<?>) GraphBuilder.build(traces, Set.of(), 0, null, ms).get("edges")).stream()
+                .map(o -> (GraphBuilder.Edge) o).filter(e -> e.to().startsWith("db:")).findFirst().orElseThrow();
+        assertNotNull(db.pool());
+        assertEquals(10.0, db.pool().get("used"));
+        assertEquals(10.0, db.pool().get("max"));
+    }
+
+    static io.opentelemetry.proto.common.v1.KeyValue kv(String k, String v) {
+        return io.opentelemetry.proto.common.v1.KeyValue.newBuilder().setKey(k)
+                .setValue(io.opentelemetry.proto.common.v1.AnyValue.newBuilder().setStringValue(v)).build();
+    }
 }

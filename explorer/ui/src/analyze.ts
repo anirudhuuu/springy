@@ -197,7 +197,75 @@ export function flatten(roots: Node[]): Node[] {
   return out;
 }
 
+export interface Finding {
+  kind: "n-plus-one";
+  message: string;
+  sql: string;
+  count: number;
+  totalMs: number;
+}
+
+/** Same SQL shape run this many times in one request counts as an N+1 pattern. */
+export const N_PLUS_ONE_MIN = 5;
+
+/** Repeated identical (parameterized) SQL in one request: the classic N+1. */
+export function findRepeatedQueries(nodes: Node[]): Finding[] {
+  const groups = new Map<string, Node[]>();
+  for (const n of nodes) {
+    if (n.category !== "database" || !n.detail) continue;
+    const key = n.detail.replace(/\s+/g, " ").trim();
+    groups.set(key, [...(groups.get(key) ?? []), n]);
+  }
+  return [...groups.entries()]
+    .filter(([, ns]) => ns.length >= N_PLUS_ONE_MIN)
+    .map(([sql, ns]) => {
+      const totalMs = ns.reduce((t, n) => t + n.durationMs, 0);
+      return {
+        kind: "n-plus-one" as const,
+        sql,
+        count: ns.length,
+        totalMs,
+        message: `N+1 pattern: the same query ran ${ns.length} times in this request (${fmt(totalMs)} ms total). Consider a join fetch or batch loading.`,
+      };
+    })
+    .sort((a, b) => b.count - a.count);
+}
+
+export interface Failure {
+  where: string; // label of the deepest step that recorded an exception
+  service: string;
+  type: string; // root cause type (simple name)
+  message: string;
+}
+
+/** "Caused by: a.b.Type: message" lines → the last one is the root cause. */
+export function rootCause(type: string, message: string, stack: string | undefined): { type: string; message: string } {
+  const causes = (stack ?? "").split("\n").map((l) => l.trim()).filter((l) => l.startsWith("Caused by: "));
+  const last = causes.length ? causes[causes.length - 1].slice("Caused by: ".length) : null;
+  if (last) {
+    const i = last.indexOf(": ");
+    const t = i < 0 ? last : last.slice(0, i);
+    return { type: t.split(".").pop() ?? t, message: i < 0 ? "" : last.slice(i + 2) };
+  }
+  return { type: type.split(".").pop() ?? type, message };
+}
+
+/** Where did the failure start? The deepest span that recorded an exception, with its root cause. */
+export function findFailure(rows: Node[]): Failure | null {
+  let best: Node | null = null;
+  for (const n of rows) {
+    const ex = (n.span.events ?? []).find((e) => e.name === "exception");
+    if (ex && (!best || n.depth > best.depth)) best = n;
+  }
+  if (!best) return null;
+  const a = (best.span.events ?? []).find((e) => e.name === "exception")!.attributes;
+  const rc = rootCause(String(a["exception.type"] ?? "Exception"), String(a["exception.message"] ?? ""), a["exception.stacktrace"] as string | undefined);
+  return { where: best.label, service: best.span.serviceName, ...rc };
+}
+
 export interface Explanation {
+  failure: Failure | null;
+  findings: Finding[];
   /** Set when the request failed after writing to the database: we cannot see whether it was rolled back. */
   rollbackUnknown: boolean;
   totalMs: number;
@@ -213,7 +281,7 @@ const fmt = (x: number) => (x >= 100 ? x.toFixed(0) : x >= 10 ? x.toFixed(1) : x
 export function explain(spans: Span[]): Explanation {
   const roots = buildTree(spans);
   const rows = flatten(roots);
-  if (rows.length === 0) return { rollbackUnknown: false, totalMs: 0, hotspot: null, hotspotShare: 0, byCategory: [], sentence: "No spans." };
+  if (rows.length === 0) return { failure: null, findings: [], rollbackUnknown: false, totalMs: 0, hotspot: null, hotspotShare: 0, byCategory: [], sentence: "No spans." };
   const root = roots[0];
   const totalMs = root.durationMs;
   // Only spans inside the main request count toward its time.
@@ -244,5 +312,11 @@ export function explain(spans: Span[]): Explanation {
     root.error || Number(root.span.attributes["http.response.status_code"] ?? 0) >= 400 || inRequest.some((n) => n.error);
   const sawTxEnd = inRequest.some((n) => /rollback/i.test(n.span.name));
   const rollbackUnknown = failed && inRequest.some(isWrite) && !sawTxEnd;
-  return { rollbackUnknown, totalMs, hotspot, hotspotShare, byCategory, sentence };
+  const findings = findRepeatedQueries(inRequest);
+  const failure = failed ? findFailure(inRequest) : null;
+  const status = root.span.attributes["http.response.status_code"];
+  const lead = failure
+    ? `Failed${status ? ` (${status})` : ""} in ${failure.where}${root.span.serviceName !== failure.service ? ` [${failure.service}]` : ""}: ${failure.type}${failure.message ? `: ${failure.message}` : ""}. `
+    : "";
+  return { sentence: lead + sentence, failure, findings, rollbackUnknown, totalMs, hotspot, hotspotShare, byCategory };
 }

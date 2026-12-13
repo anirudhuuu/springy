@@ -19,7 +19,9 @@ const e = explain(t.spans);
 console.log(JSON.stringify({
   traceId,
   sentence: e.sentence,
-  hotspot: e.hotspot && { label: e.hotspot.label, category: e.hotspot.category, selfMs: e.hotspot.selfMs, sql: e.hotspot.detail },
+  hotspot: e.hotspot && { label: e.hotspot.label, category: e.hotspot.category, service: e.hotspot.span.serviceName, selfMs: e.hotspot.selfMs, sql: e.hotspot.detail },
   hotspotShare: e.hotspotShare,
+  failure: e.failure,
+  findings: e.findings.map((x) => ({ kind: x.kind, count: x.count, sql: x.sql, message: x.message })),
   rows: flatten(buildTree(t.spans)).map((n) => `${"  ".repeat(n.depth)}${n.label} [${CATEGORY_LABEL[n.category]}] ${n.durationMs.toFixed(1)}ms self ${n.selfMs.toFixed(1)}ms`),
 }, null, 1));
