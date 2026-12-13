@@ -13,7 +13,10 @@ Each gate is a script you can run. Run them from `apps/simple-catalog` with the 
 | 4 | The graph comes from observed traffic; things never called are absent, not red | `scripts/gate4.sh` | ✅ pass |
 | 5 | App B: 401, downstream HTTP, Redis, async, rollback, service layer | `apps/medium-shop/scripts/gate5.sh` | ✅ pass (rollback and service gaps closed by the extension) |
 | 6 | PRD failure table as scripted scenarios on App C | `apps/large-orders/scripts/gate6.sh` | ✅ pass (6 verified, 2 skipped by design) |
-| 7–8 | Overhead benchmark, privacy defaults | not yet | ⏳ |
+| 7 | Request overhead on App B stays small | `tools/overhead-bench.sh` | ❌ first run (+122% p95 at saturation) · 🔄 re-measuring with fixes |
+| 8 | Privacy: no secrets stored, loopback only, retention, delete-all | `scripts/gate8.sh` | ✅ pass (found and fixed a real leak) |
+| 9 | A request slowed by GC is explained as GC | `apps/large-orders/scripts/gate9.sh` | ✅ pass |
+| 10 | Recordings survive a receiver crash (opt-in) | `scripts/gate10.sh` | ✅ pass |
 
 ## Gate 3: human test
 
@@ -152,3 +155,54 @@ Findings about the apps, made visible by the explorer:
 - Pool timeouts show up as Spring's `CannotCreateTransactionException`. Only the stack trace has the real cause, which is why root-cause extraction matters.
 
 Known UI limits: edges that skip a column run behind nodes, and large graphs need scrolling. Grouping and filtering are needed before bigger systems.
+
+## Gate 8 results (2026-12-14)
+
+Leak search on App A: 13 distinctive secrets sent through every channel, then every receiver API dumped and searched.
+
+| Channel | Secret | Stored? |
+| --- | --- | --- |
+| `Authorization: Bearer`, HTTP Basic (plain and base64), `X-Api-Key`, `Cookie`, JWT header | 6 values | no |
+| Query string (`token=`, `email=`) | 2 values | no |
+| Request body (item name, written by SQL insert) | 1 value | no (agent sends parameterized SQL) |
+| Exception message built from input: card, email, `gatewayToken=` | 4 values | **first run: `gatewayToken` leaked**; after the fix: no |
+
+The leak was real: the scrubber matched `token=` but not compound names like `gatewayToken=`. It now matches any
+name ending in password, secret, token, api key, access key, authorization or cookie. The failure stays useful:
+`Card [number] rejected for [email] (gatewayToken=[redacted])`.
+
+Exposure: every published port (receiver, app, Postgres) is bound to 127.0.0.1; a foreign `Host` header gets 403 on
+the API and the UI (DNS-rebinding guard); the plain receiver jar listens on 127.0.0.1 by default.
+
+Storage: raw capture is off by default (a warning is logged when on); nothing is written to disk by default; traces
+expire after 60 minutes (`SPRINGY_RETENTION_MINUTES`); `DELETE /api/data` wipes traces, metrics, metadata, GC events
+and the journal. Apps keep exporting, so fresh data can arrive right after a wipe; nothing older survives it.
+
+## Gate 9 results (2026-12-14)
+
+The extension records each GC with wall-clock time (JDK GC notifications, no JFR) and sends batches every 2 s. The
+receiver matches stop-the-world pauses to the part of each trace an app worked on; concurrent cycles are excluded.
+App C's `/api/orders/export` builds a whole CSV in memory on a 128 MB heap.
+
+| Load | Result | What the explorer says |
+| --- | --- | --- |
+| 1 small export | 200 in 11 ms | no GC mention (no false positive) |
+| 4 concurrent, 120k rows | 200 in 0.87 s | "order-service's JVM was paused for garbage collection for 645 ms of this 869 ms request (74%) across 24 pauses; longest: G1 Old Generation, 171 ms (G1 Compaction Pause)" |
+| 4 concurrent, 350k rows | 500 in 3 s | "Failed (500) in OrderController.export: OutOfMemoryError: Java heap space. … paused for GC for 2497 ms of this 2989 ms request (84%) across 72 pauses" |
+
+The request goes through the gateway, so the pause is credited to the downstream app by name. Under 10% of a request,
+GC is not mentioned; 10–40% adds a note; over 40% leads the explanation.
+
+## Gate 10 results (2026-12-14)
+
+Opt-in (`SPRINGY_DATA_DIR`, off by default as decided). The receiver writes an append-only journal of what it already
+stored (redacted spans, metadata when it changes, GC events), flushed every second, 16 MB segments, retention and a
+disk cap (`SPRINGY_MAX_DISK_MB`, 512).
+
+| Check | Result |
+| --- | --- |
+| SIGKILL the receiver, start it again | 7 of 7 traces, every span and the metadata identical; explanation unchanged; restored in 106 ms |
+| Files on disk | no card, email or token; the failure is there in masked form |
+| `DELETE /api/traces`, restart | traces stay gone, metadata kept |
+| `DELETE /api/data`, restart | nothing restored |
+| 20,000 requests recorded | 5,012 spans (557 traces after the 50/s sampler), 3.2 MB on disk, restored in 270 ms, heap 38 MB |
