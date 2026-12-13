@@ -35,6 +35,11 @@ print(json.dumps(out, sort_keys=True))
 PY
 }
 
+# Saving is opt-in; turn it on for this gate (and back off at the end).
+export SPRINGY_DATA_DIR=/data
+$EXPLORER up -d receiver >/dev/null 2>&1
+for i in $(seq 1 60); do curl -sf "$RECEIVER/api/stats" >/dev/null && break; sleep 0.5; done
+
 echo "== 1. crash and restore"
 curl -s -X DELETE "$RECEIVER/api/data" >/dev/null
 curl -s -o /dev/null "$BASE/api/items"
@@ -89,5 +94,8 @@ line=$($EXPLORER logs receiver 2>&1 | grep -o 'restored .*' | tail -1)
 heap=$(api /api/stats | python3 -c 'import json,sys; s=json.load(sys.stdin); print(round(s["heapUsedBytes"] / 2**20))')
 echo "     before: $spans; after restart: $line; heap ${heap} MB"
 ok "restore measured (see numbers above)"
+
+curl -s -X DELETE "$RECEIVER/api/data" >/dev/null
+unset SPRINGY_DATA_DIR; $EXPLORER up -d receiver >/dev/null 2>&1   # back to the memory-only default
 
 [ $fail = 0 ] && echo "Gate 10: PASS" || { echo "Gate 10: FAIL"; exit 1; }

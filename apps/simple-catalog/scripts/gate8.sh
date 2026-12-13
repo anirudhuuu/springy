@@ -98,7 +98,8 @@ import json, sys
 s = json.load(open(sys.argv[1]))
 assert s["captureEnabled"] is False, "raw capture is on"
 assert s["retentionMinutes"] == 60, s["retentionMinutes"]
-print(f'  PASS  raw capture off; retention {s["retentionMinutes"]} min; {s["attributesRedacted"]} attributes redacted at ingest')
+assert s["persistence"] == "off", "recordings saved to disk by default: " + s["persistence"]
+print(f'  PASS  raw capture off; nothing saved to disk by default; retention {s["retentionMinutes"]} min; {s["attributesRedacted"]} attributes redacted at ingest')
 PY
 curl -s -X DELETE "$RECEIVER/api/data" >/dev/null
 python3 - "$RECEIVER" <<'PY' || fail=1

@@ -35,11 +35,11 @@ public record Config(
                 get("SPRINGY_UI_DIR", null),
                 Long.parseLong(get("SPRINGY_DEBUG_WORKER_DELAY_MS", "0")),
                 Integer.parseInt(get("SPRINGY_RETENTION_MINUTES", "60")),
-                dataDir(get("SPRINGY_DATA_DIR", System.getProperty("user.home") + "/.springy/data")),
+                dataDir(get("SPRINGY_DATA_DIR", null)),
                 Long.parseLong(get("SPRINGY_MAX_DISK_MB", "512")));
     }
 
-    /** "none" / "off" turns persistence off (memory only, as before Gate 10). */
+    /** Saving recordings to disk is opt-in: unset, "none" or "off" keeps everything in memory. */
     private static String dataDir(String v) {
         return v == null || v.equalsIgnoreCase("none") || v.equalsIgnoreCase("off") ? null : v;
     }
