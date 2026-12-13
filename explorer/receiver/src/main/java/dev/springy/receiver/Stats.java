@@ -10,6 +10,7 @@ public final class Stats {
     public final AtomicLong requestsRejectedBadType = new AtomicLong();
     public final AtomicLong requestsFailedParse = new AtomicLong();
     public final AtomicLong spansReceived = new AtomicLong();
+    public final AtomicLong spansSelfFiltered = new AtomicLong();
     public final AtomicLong spansEvicted = new AtomicLong();
     public final AtomicLong attributesRedacted = new AtomicLong();
     public final AtomicLong metricBatches = new AtomicLong();

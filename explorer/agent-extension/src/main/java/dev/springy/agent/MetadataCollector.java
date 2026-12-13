@@ -13,7 +13,6 @@ import java.nio.file.StandardCopyOption;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.*;
-import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.function.Consumer;
 import java.util.logging.Level;
@@ -25,7 +24,7 @@ import java.util.logging.Logger;
  */
 public final class MetadataCollector {
     private static final Logger log = Logger.getLogger("springy");
-    private static final ExecutorService worker = Executors.newSingleThreadExecutor(r -> {
+    private static final java.util.concurrent.ScheduledExecutorService worker = Executors.newSingleThreadScheduledExecutor(r -> {
         Thread t = new Thread(r, "springy-metadata");
         t.setDaemon(true);
         return t;
@@ -43,7 +42,13 @@ public final class MetadataCollector {
             }
         });
         System.getProperties().put("springy.contextCallback", callback);
+        // Receiver may start after the app, or restart: re-send the (small) document periodically.
+        worker.scheduleWithFixedDelay(() -> {
+            try { sendToReceiver(); } catch (Throwable ignored) { }
+        }, RESEND_SECONDS, RESEND_SECONDS, java.util.concurrent.TimeUnit.SECONDS);
     }
+
+    private static final long RESEND_SECONDS = 30;
 
     private static void collect(Object ctx) throws Exception {
         long t0 = System.nanoTime();
@@ -172,11 +177,22 @@ public final class MetadataCollector {
                 log.log(Level.WARNING, "springy: could not write " + file, e);
             }
         }
+        sendToReceiver();
+    }
+
+    private static HttpClient client;
+
+    private static void sendToReceiver() {
+        String doc;
+        synchronized (byContextId) {
+            if (byContextId.isEmpty()) return;
+            doc = "[" + String.join(",", byContextId.values()) + "]";
+        }
         String url = setting("springy.receiver.url", "SPRINGY_RECEIVER_URL");
         if (url != null) {
+            if (client == null) client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(2)).build();
             try {
-                HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(2)).build()
-                        .sendAsync(HttpRequest.newBuilder(URI.create(url + "/v1/spring-metadata"))
+                client.sendAsync(HttpRequest.newBuilder(URI.create(url + "/v1/spring-metadata"))
                                         .timeout(Duration.ofSeconds(3))
                                         .header("Content-Type", "application/json")
                                         .POST(HttpRequest.BodyPublishers.ofString(doc)).build(),

@@ -60,6 +60,7 @@ public final class ReceiverMain {
         }));
         server.createContext("/v1/", this::ingest);
         server.createContext("/api/", this::api);
+        server.createContext("/", this::ui);
         Thread worker = new Thread(processor, "springy-processor");
         worker.setDaemon(true);
         worker.start();
@@ -167,6 +168,37 @@ public final class ReceiverMain {
         }
     }
 
+    // ---------------------------------------------------------------- static UI
+
+    private static final Map<String, String> TYPES = Map.of(
+            "html", "text/html; charset=utf-8", "js", "text/javascript", "css", "text/css",
+            "svg", "image/svg+xml", "json", "application/json", "png", "image/png", "ico", "image/x-icon");
+
+    private void ui(HttpExchange ex) throws IOException {
+        try (ex) {
+            if (!hostAllowed(ex)) { send(ex, 403, "text/plain", "host not allowed"); return; }
+            if (config.uiDir() == null) {
+                send(ex, 200, "text/plain", "springy receiver is running. UI not configured (set SPRINGY_UI_DIR).");
+                return;
+            }
+            if (!"GET".equals(ex.getRequestMethod())) { send(ex, 405, "text/plain", "GET only"); return; }
+            Path root = Path.of(config.uiDir()).toAbsolutePath().normalize();
+            String rel = ex.getRequestURI().getPath().replaceFirst("^/+", "");
+            Path file = root.resolve(rel.isEmpty() ? "index.html" : rel).normalize();
+            if (!file.startsWith(root)) { send(ex, 404, "text/plain", "not found"); return; }
+            if (!Files.isRegularFile(file)) file = root.resolve("index.html"); // SPA fallback
+            if (!Files.isRegularFile(file)) { send(ex, 404, "text/plain", "UI not built"); return; }
+            String name = file.getFileName().toString();
+            String type = TYPES.getOrDefault(name.substring(name.lastIndexOf('.') + 1), "application/octet-stream");
+            byte[] b = Files.readAllBytes(file);
+            ex.getResponseHeaders().set("Content-Type", type);
+            ex.getResponseHeaders().set("Cache-Control", name.equals("index.html") ? "no-cache" : "max-age=31536000, immutable");
+            ex.getResponseHeaders().set("X-Content-Type-Options", "nosniff");
+            ex.sendResponseHeaders(200, b.length);
+            try (OutputStream os = ex.getResponseBody()) { os.write(b); }
+        }
+    }
+
     /** DNS-rebinding guard: a web page in the user's browser must not be able to read local telemetry. */
     private boolean hostAllowed(HttpExchange ex) {
         String host = Optional.ofNullable(ex.getRequestHeaders().getFirst("Host")).orElse("").toLowerCase();
@@ -186,6 +218,7 @@ public final class ReceiverMain {
         m.put("queueDepth", queue.size());
         m.put("queueCapacity", config.queueCapacity());
         m.put("spansReceived", stats.spansReceived.get());
+        m.put("spansSelfFiltered", stats.spansSelfFiltered.get());
         m.put("spansStored", store.spanCount());
         m.put("spansEvicted", stats.spansEvicted.get());
         m.put("maxSpans", config.maxSpans());

@@ -76,6 +76,7 @@ public final class Processor implements Runnable {
                 String scope = ss.getScope().getName();
                 for (Span s : ss.getSpansList()) {
                     stats.spansReceived.incrementAndGet();
+                    if (isOwnTraffic(s)) { stats.spansSelfFiltered.incrementAndGet(); continue; }
                     List<Map<String, Object>> events = new ArrayList<>();
                     for (Span.Event ev : s.getEventsList()) {
                         Map<String, Object> m = new LinkedHashMap<>();
@@ -95,6 +96,18 @@ public final class Processor implements Runnable {
                 }
             }
         }
+    }
+
+    /** Our extension's own upload to /v1/spring-metadata gets traced by the agent; never show it. */
+    static boolean isOwnTraffic(Span s) {
+        if (s.getKind() != Span.SpanKind.SPAN_KIND_CLIENT) return false;
+        for (KeyValue kv : s.getAttributesList()) {
+            String k = kv.getKey();
+            if ((k.equals("url.full") || k.equals("http.url")) && kv.getValue().getStringValue().endsWith("/v1/spring-metadata")) {
+                return true;
+            }
+        }
+        return false;
     }
 
     void ingestSpringMetadata(JsonNode doc) {

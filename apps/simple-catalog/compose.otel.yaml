@@ -1,5 +1,5 @@
 # Overlay: attach the stock OTel Java agent + our extension to App A. No image or code change.
-#   (cd ../../explorer/receiver && mvn -q package) && (cd ../../explorer/agent-extension && mvn -q package)
+#   (cd ../../explorer/ui && npm ci && npm run build) && (cd ../../explorer/receiver && mvn -q package) && (cd ../../explorer/agent-extension && mvn -q package)
 #   docker compose -f compose.yaml -f compose.otel.yaml up -d --build
 services:
   receiver:
@@ -11,8 +11,10 @@ services:
       SPRINGY_MAX_SPANS: ${SPRINGY_MAX_SPANS:-50000}
       SPRINGY_DEBUG_WORKER_DELAY_MS: ${SPRINGY_DEBUG_WORKER_DELAY_MS:-0}
       SPRINGY_CAPTURE_DIR: ${SPRINGY_CAPTURE_DIR:-}
+      SPRINGY_UI_DIR: /ui
     volumes:
       - ./fixtures:/fixtures
+      - ../../explorer/ui/dist:/ui:ro
     ports:
       - "127.0.0.1:47318:47318"
 

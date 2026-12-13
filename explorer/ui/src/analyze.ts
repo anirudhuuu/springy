@@ -1,0 +1,212 @@
+// Pure trace analysis: tree building, self-time, categories and a plain-language explanation.
+// No React here, so it runs in tests and in the CLI (`node src/explain-cli.ts`).
+
+export interface Span {
+  traceId: string;
+  spanId: string;
+  parentSpanId: string | null;
+  name: string;
+  kind: string;
+  startNanos: number;
+  endNanos: number;
+  statusCode: string;
+  statusMessage?: string | null;
+  serviceName: string;
+  scope: string;
+  attributes: Record<string, unknown>;
+  events?: { name: string; timeNanos: number; attributes: Record<string, unknown> }[];
+}
+
+export interface TraceDetail {
+  traceId: string;
+  name: string;
+  durationMillis: number;
+  spans: Span[];
+}
+
+export type Category =
+  | "http-server"
+  | "controller"
+  | "repository"
+  | "orm"
+  | "transaction"
+  | "database"
+  | "db-connection"
+  | "http-client"
+  | "messaging"
+  | "other";
+
+export const CATEGORY_LABEL: Record<Category, string> = {
+  "http-server": "HTTP request",
+  controller: "Controller",
+  repository: "Repository",
+  orm: "Hibernate",
+  transaction: "Transaction",
+  database: "Database",
+  "db-connection": "DB connection",
+  "http-client": "Downstream HTTP",
+  messaging: "Messaging",
+  other: "Other",
+};
+
+export interface Node {
+  span: Span;
+  depth: number;
+  children: Node[];
+  offsetMs: number; // start relative to the trace start
+  durationMs: number;
+  selfMs: number; // duration not covered by any child (overlaps counted once)
+  category: Category;
+  label: string;
+  detail: string | null; // e.g. the SQL text
+  error: boolean;
+}
+
+const ms = (nanos: number) => nanos / 1e6;
+
+export function categorize(s: Span): Category {
+  const a = s.attributes;
+  const db = a["db.system"] ?? a["db.system.name"];
+  const sql = (a["db.query.text"] ?? a["db.statement"]) as string | undefined;
+  if (db) return sql && sql.trim() ? "database" : "db-connection";
+  if (s.kind === "SERVER") return "http-server";
+  if (s.kind === "CLIENT" && (a["http.request.method"] || a["url.full"])) return "http-client";
+  if (s.kind === "PRODUCER" || s.kind === "CONSUMER" || a["messaging.system"]) return "messaging";
+  if (s.scope.includes("spring-webmvc") || s.scope.includes("spring-webflux")) return "controller";
+  if (s.scope.includes("spring-data")) return "repository";
+  if (/^Transaction\.(commit|rollback)$/.test(s.name)) return "transaction";
+  if (s.scope.includes("hibernate")) return "orm";
+  return "other";
+}
+
+function label(s: Span, c: Category): string {
+  const a = s.attributes;
+  if (c === "database") {
+    const op = (a["db.operation"] ?? a["db.operation.name"]) as string | undefined;
+    const db = (a["db.name"] ?? a["db.namespace"]) as string | undefined;
+    return [op ?? "SQL", db].filter(Boolean).join(" · ");
+  }
+  if (c === "db-connection") return `connection · ${a["db.name"] ?? a["db.namespace"] ?? s.name}`;
+  return s.name;
+}
+
+/** Total length of the union of [start,end) intervals, clipped to [lo,hi). */
+export function coveredMs(intervals: [number, number][], lo: number, hi: number): number {
+  const clipped = intervals
+    .map(([a, b]) => [Math.max(a, lo), Math.min(b, hi)] as [number, number])
+    .filter(([a, b]) => b > a)
+    .sort((x, y) => x[0] - y[0]);
+  let total = 0;
+  let curA = -Infinity;
+  let curB = -Infinity;
+  for (const [a, b] of clipped) {
+    if (a > curB) {
+      if (curB > curA) total += curB - curA;
+      curA = a;
+      curB = b;
+    } else if (b > curB) {
+      curB = b;
+    }
+  }
+  if (curB > curA) total += curB - curA;
+  return total;
+}
+
+/** Builds the span tree. Spans whose parent is missing (not arrived, or upstream service) become roots. */
+export function buildTree(spans: Span[]): Node[] {
+  if (spans.length === 0) return [];
+  const t0 = Math.min(...spans.map((s) => s.startNanos));
+  const nodes = new Map<string, Node>();
+  for (const s of spans) {
+    const category = categorize(s);
+    const sql = (s.attributes["db.query.text"] ?? s.attributes["db.statement"]) as string | undefined;
+    nodes.set(s.spanId, {
+      span: s,
+      depth: 0,
+      children: [],
+      offsetMs: ms(s.startNanos - t0),
+      durationMs: ms(s.endNanos - s.startNanos),
+      selfMs: 0,
+      category,
+      label: label(s, category),
+      detail: sql && sql.trim() ? sql : null,
+      error: s.statusCode === "ERROR",
+    });
+  }
+  const roots: Node[] = [];
+  for (const n of nodes.values()) {
+    const parent = n.span.parentSpanId ? nodes.get(n.span.parentSpanId) : undefined;
+    if (parent) parent.children.push(n);
+    else roots.push(n);
+  }
+  const byStart = (a: Node, b: Node) => a.span.startNanos - b.span.startNanos;
+  const visit = (n: Node, depth: number) => {
+    n.depth = depth;
+    n.children.sort(byStart);
+    n.selfMs = Math.max(
+      0,
+      n.durationMs -
+        coveredMs(
+          n.children.map((c) => [c.offsetMs, c.offsetMs + c.durationMs]),
+          n.offsetMs,
+          n.offsetMs + n.durationMs,
+        ),
+    );
+    n.children.forEach((c) => visit(c, depth + 1));
+  };
+  roots.sort((a, b) => (a.span.kind === "SERVER" ? -1 : 0) - (b.span.kind === "SERVER" ? -1 : 0) || byStart(a, b));
+  roots.forEach((r) => visit(r, 0));
+  return roots;
+}
+
+/** Depth-first rows for the waterfall. */
+export function flatten(roots: Node[]): Node[] {
+  const out: Node[] = [];
+  const walk = (n: Node) => {
+    out.push(n);
+    n.children.forEach(walk);
+  };
+  roots.forEach(walk);
+  return out;
+}
+
+export interface Explanation {
+  totalMs: number;
+  hotspot: Node | null;
+  hotspotShare: number;
+  byCategory: { category: Category; selfMs: number; share: number }[];
+  sentence: string;
+}
+
+const fmt = (x: number) => (x >= 100 ? x.toFixed(0) : x >= 10 ? x.toFixed(1) : x.toFixed(2));
+
+/** Where did the time go? Uses self-time, so nested and parallel spans are never double-counted. */
+export function explain(spans: Span[]): Explanation {
+  const roots = buildTree(spans);
+  const rows = flatten(roots);
+  if (rows.length === 0) return { totalMs: 0, hotspot: null, hotspotShare: 0, byCategory: [], sentence: "No spans." };
+  const root = roots[0];
+  const totalMs = root.durationMs;
+  // Only spans inside the main request count toward its time.
+  const inRequest = flatten([root]);
+  const totals = new Map<Category, number>();
+  for (const n of inRequest) totals.set(n.category, (totals.get(n.category) ?? 0) + n.selfMs);
+  const byCategory = [...totals.entries()]
+    .map(([category, selfMs]) => ({ category, selfMs, share: totalMs > 0 ? selfMs / totalMs : 0 }))
+    .sort((a, b) => b.selfMs - a.selfMs);
+  const hotspot = inRequest.reduce((best, n) => (n.selfMs > best.selfMs ? n : best), inRequest[0]);
+  const hotspotShare = totalMs > 0 ? hotspot.selfMs / totalMs : 0;
+  const pct = Math.round(hotspotShare * 100);
+
+  const what =
+    hotspot.category === "database"
+      ? `the database: ${hotspot.label} took ${fmt(hotspot.selfMs)} ms`
+      : hotspot.category === "http-client"
+        ? `a downstream call: ${hotspot.label} took ${fmt(hotspot.selfMs)} ms`
+        : `${CATEGORY_LABEL[hotspot.category].toLowerCase()} code: ${hotspot.label} spent ${fmt(hotspot.selfMs)} ms in its own work`;
+  const sentence =
+    pct >= 40
+      ? `Most of this ${fmt(totalMs)} ms request was spent in ${what} (${pct}%).`
+      : `No single step dominates this ${fmt(totalMs)} ms request; the largest is ${what} (${pct}%).`;
+  return { totalMs, hotspot, hotspotShare, byCategory, sentence };
+}

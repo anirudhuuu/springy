@@ -12,7 +12,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class BackpressureTest {
     private static Config config(int queue, long delayMs, int maxBody) {
-        return new Config("127.0.0.1", 0, queue, maxBody, 1000, Set.of("localhost", "127.0.0.1"), null, delayMs);
+        return new Config("127.0.0.1", 0, queue, maxBody, 1000, Set.of("localhost", "127.0.0.1"), null, null, delayMs);
     }
 
     private static HttpResponse<String> post(HttpClient c, int port, String path, String type, byte[] body) throws Exception {

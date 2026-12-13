@@ -23,6 +23,7 @@ public final class TraceView {
         m.put("traceId", r.traceId());
         m.put("service", r.serviceName());
         m.put("name", r.name());
+        m.put("kind", r.kind());
         m.put("method", r.attributes().get("http.request.method"));
         m.put("route", r.attributes().get("http.route"));
         m.put("status", r.attributes().get("http.response.status_code"));

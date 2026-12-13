@@ -1,0 +1,73 @@
+:root {
+  font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  font-size: 13px;
+  color: #1d2330;
+  background: #f6f7f9;
+  --line: #e2e5ea;
+  --muted: #6b7280;
+  --c-http-server: #4c6ef5;
+  --c-controller: #7950f2;
+  --c-repository: #12b886;
+  --c-orm: #82c91e;
+  --c-transaction: #868e96;
+  --c-database: #e8590c;
+  --c-db-connection: #f59f00;
+  --c-http-client: #1098ad;
+  --c-messaging: #d6336c;
+  --c-other: #adb5bd;
+}
+* { box-sizing: border-box; }
+body { margin: 0; }
+button { font: inherit; padding: 3px 10px; border: 1px solid var(--line); background: #fff; border-radius: 4px; cursor: pointer; }
+.shell { display: flex; flex-direction: column; height: 100vh; }
+.topbar { display: flex; gap: 12px; align-items: center; padding: 8px 14px; background: #fff; border-bottom: 1px solid var(--line); }
+.brand { font-size: 15px; }
+.appchip { background: #eef1f6; padding: 2px 8px; border-radius: 4px; }
+.spacer { flex: 1; }
+.muted { color: var(--muted); }
+.warn { color: #b02a00; font-weight: 600; }
+.panes { flex: 1; display: grid; grid-template-columns: minmax(380px, 34%) 1fr; min-height: 0; }
+.requests { border-right: 1px solid var(--line); overflow: auto; background: #fff; }
+.paneTitle { padding: 8px 10px; font-weight: 600; border-bottom: 1px solid var(--line); position: sticky; top: 0; background: #fff; }
+table { width: 100%; border-collapse: collapse; }
+th { text-align: left; font-weight: 500; color: var(--muted); padding: 4px 8px; border-bottom: 1px solid var(--line); }
+td { padding: 4px 8px; border-bottom: 1px solid #f0f1f4; vertical-align: top; }
+.num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.requests tbody tr { cursor: pointer; }
+.requests tbody tr:hover { background: #f3f5f9; }
+tr.sel { background: #e7edff !important; }
+tr.err td { color: #b02a00; }
+.route { font-family: ui-monospace, Menlo, monospace; }
+.tag { display: inline-block; font-size: 11px; padding: 0 5px; border-radius: 3px; background: #eef1f6; color: #343a40; margin-left: 4px; }
+.tag[class*="cat-"] { margin-left: 0; color: #fff; }
+.errtag { background: #c92a2a; color: #fff; }
+.detail { overflow: auto; padding: 12px 16px; }
+.empty { color: var(--muted); padding: 40px; text-align: center; }
+.traceTitle { margin: 0 0 6px; font-size: 16px; font-family: ui-monospace, Menlo, monospace; }
+.explain { margin: 0 0 10px; padding: 8px 12px; background: #fff4e6; border-left: 4px solid var(--c-database); font-size: 14px; }
+.breakdown { display: flex; height: 22px; margin-bottom: 12px; border-radius: 4px; overflow: hidden; }
+.seg { min-width: 4px; color: #fff; font-size: 11px; display: flex; align-items: center; padding: 0 6px; white-space: nowrap; overflow: hidden; }
+.wf { background: #fff; border: 1px solid var(--line); }
+.wf tbody tr { cursor: pointer; }
+.wf tbody tr:hover { background: #f7f8fb; }
+.wfName { width: 42%; }
+.track { position: relative; min-width: 200px; }
+.bar { position: absolute; top: 7px; height: 12px; border-radius: 2px; }
+tr.hot { background: #fff4e6; }
+.hotlabel { color: #b04a00; font-weight: 600; }
+.sql { font-family: ui-monospace, Menlo, monospace; font-size: 12px; color: #495057; margin-top: 2px; word-break: break-all; }
+.attrs td { background: #fafbfc; }
+.attrs dl { margin: 0; display: grid; grid-template-columns: max-content 1fr; gap: 2px 12px; font-family: ui-monospace, Menlo, monospace; font-size: 12px; }
+.attrs .kv { display: contents; }
+.attrs dt { color: var(--muted); }
+.attrs dd { margin: 0; word-break: break-all; }
+.cat-http-server { background: var(--c-http-server); }
+.cat-controller { background: var(--c-controller); }
+.cat-repository { background: var(--c-repository); }
+.cat-orm { background: var(--c-orm); }
+.cat-transaction { background: var(--c-transaction); }
+.cat-database { background: var(--c-database); }
+.cat-db-connection { background: var(--c-db-connection); }
+.cat-http-client { background: var(--c-http-client); }
+.cat-messaging { background: var(--c-messaging); }
+.cat-other { background: var(--c-other); }

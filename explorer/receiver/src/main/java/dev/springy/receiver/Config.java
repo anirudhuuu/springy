@@ -13,6 +13,7 @@ public record Config(
         int maxSpans,
         Set<String> allowedHosts,
         String captureDir,
+        String uiDir,
         long debugWorkerDelayMs) {
 
     public static final int DEFAULT_PORT = 47318;
@@ -28,6 +29,7 @@ public record Config(
                         .map(String::trim).filter(s -> !s.isEmpty()).map(String::toLowerCase)
                         .collect(Collectors.toUnmodifiableSet()),
                 get("SPRINGY_CAPTURE_DIR", null),
+                get("SPRINGY_UI_DIR", null),
                 Long.parseLong(get("SPRINGY_DEBUG_WORKER_DELAY_MS", "0")));
     }
 
