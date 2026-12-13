@@ -62,7 +62,9 @@ public final class MetadataCollector {
         // --- runtime / versions
         Object env = call(ctx, "getEnvironment");
         j.key("app").obj();
-        j.field("name", (String) call(env, "getProperty", "spring.application.name"));
+        String springName = (String) call(env, "getProperty", "spring.application.name");
+        j.field("name", AppNames.resolve(springName));
+        j.field("nameSource", springName != null && !springName.isBlank() ? "spring.application.name" : "derived");
         j.field("javaVersion", System.getProperty("java.version"));
         j.field("javaVendor", System.getProperty("java.vendor"));
         j.field("springBootVersion", staticString(cl, "org.springframework.boot.SpringBootVersion", "getVersion"));

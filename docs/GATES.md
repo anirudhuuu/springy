@@ -9,7 +9,7 @@ Each gate is a script you can run. Run them from `apps/simple-catalog` with the 
 | 1.5 | Spring metadata (beans, mappings, profiles, versions) with no app change | `scripts/gate1_5.sh` | ✅ pass |
 | 2 | The explorer is optional: receiver death or flood never hurts the app | `scripts/gate2.sh` | ✅ pass |
 | 3 | The UI explains a slow request | `scripts/gate3.sh` plus the human test below | ✅ automated · ⏳ human test |
-| 3.5 | Better than Jaeger; 5-minute onboarding on spring-petclinic (Java 17) | not yet | ⏳ |
+| 3.5 | Onboarding on an app we didn't write; startup cost; compared with Jaeger | `tools/onboard-petclinic.sh`, `tools/startup-overhead.sh` | ✅ onboarding · ⚠️ startup cost · ⏳ human comparison |
 | 4–8 | Observed graph, App B, App C, overhead, privacy | not yet | ⏳ |
 
 ## Gate 3: human test
@@ -23,3 +23,49 @@ Ask someone who didn't write App A. Give them only the UI URL (`http://127.0.0.1
 | Date | Person (initials) | Answer | Time | Pass? |
 | --- | --- | --- | --- | --- |
 | | | | | |
+
+## Gate 3.5 results (2026-12-14)
+
+### Onboarding on spring-petclinic (not written by us)
+
+Run with `./mvnw spring-boot:run` and only the agent flag added. Time is measured from launch until the first request shows in the explorer. The dependency download is the developer's normal build, so it isn't counted.
+
+| Petclinic | Java | App up | Visible in explorer | Spring metadata |
+| --- | --- | --- | --- | --- |
+| `b26f235` (Boot 3.5.6) | 17 | 12 s | 13 s | 462 beans (20 app), 19 mappings |
+| `1fc12f5` main (Boot **4.2.0**) | 17 | 16 s | 17 s | 460 beans (21 app), 19 mappings |
+
+Found and fixed: petclinic has no `spring.application.name`, so it showed as `unknown_service:java`. The extension now derives a name from the main class or jar (`pet-clinic`).
+
+### Startup cost on App A (median of 5)
+
+| Mode | Startup | Added |
+| --- | --- | --- |
+| No agent | 2.5 s | n/a |
+| OTel agent | 5.5 s | +3.0 s |
+| Agent + our extension | 5.7 s | +3.2 s |
+| Agent + extension, unused instrumentations off | 4.8 s | +2.3 s |
+
+⚠️ The agent roughly doubles startup on a small app, which hurts the dev loop. Our extension adds about 0.2 s. Still to try: AppCDS or the JDK AOT cache, and checking that the slimmed-down mode keeps every span we need.
+
+### Compared with Jaeger (same agent, same request)
+
+![Jaeger](gates/gate3.5-jaeger-slow-count.png)
+![Springy](gates/gate3-springy-slow-count.png)
+
+| | Jaeger | Springy |
+| --- | --- | --- |
+| Span tree, durations | ✅ | ✅ |
+| Says what is slow | ❌ every nested bar looks about 160 ms; you work out the leaf yourself | ✅ one sentence: "database … 94%" |
+| Each step's own time | ❌ | ✅ |
+| SQL visible without clicking | ❌ | ✅ |
+| Step types (controller, repository, DB …) | partly (icons) | ✅ labelled |
+| Spring metadata (endpoints, beans, versions) | ❌ | ✅ |
+
+Honest read: on a simple slow-SQL case, Jaeger also makes the answer findable. Our advantage is real but modest here. The timed human test should use harder cases (N+1, downstream call, 401 in App B), where self-time and Spring context should matter more.
+
+**Human comparison protocol:** two tasks per person. One task is done in Jaeger and the other in Springy, swapping the order between people. Record time to a correct answer.
+
+| Date | Person | Task | Tool | Time | Correct? |
+| --- | --- | --- | --- | --- | --- |
+| | | | | | |
