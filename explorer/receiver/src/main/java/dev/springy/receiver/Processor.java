@@ -31,6 +31,8 @@ public final class Processor implements Runnable {
     /** Latest Spring metadata per app name (bounded by number of apps). */
     final Map<String, JsonNode> springMetadata = new ConcurrentHashMap<>();
     final JvmEventStore jvmEvents = new JvmEventStore();
+    /** Set after startup replay; null when persistence is off. */
+    volatile Journal journal;
 
     public Processor(BlockingQueue<Envelope> queue, SpanStore store, Stats stats, long debugDelayMs) {
         this.queue = queue;
@@ -69,7 +71,12 @@ public final class Processor implements Runnable {
             }
             case LOGS -> { ExportLogsServiceRequest.parseFrom(e.body()); stats.logBatches.incrementAndGet(); }
             case SPRING_METADATA -> ingestSpringMetadata(JSON.readTree(e.body()));
-            case JVM_EVENTS -> stats.gcEvents.addAndGet(jvmEvents.ingest(JSON.readTree(e.body())));
+            case JVM_EVENTS -> {
+                JsonNode doc = JSON.readTree(e.body());
+                stats.gcEvents.addAndGet(jvmEvents.ingest(doc));
+                Journal j = journal;
+                if (j != null) j.gc(doc);
+            }
         }
     }
 
@@ -91,14 +98,17 @@ public final class Processor implements Runnable {
                         m.put("attributes", attributes(ev.getAttributesList()));
                         events.add(m);
                     }
-                    store.add(new SpanRecord(
+                    SpanRecord rec = new SpanRecord(
                             hex(s.getTraceId()), hex(s.getSpanId()),
                             s.getParentSpanId().isEmpty() ? null : hex(s.getParentSpanId()),
                             s.getName(), kind(s.getKind()),
                             s.getStartTimeUnixNano(), s.getEndTimeUnixNano(),
                             s.getStatus().getCode().name().replace("STATUS_CODE_", ""),
                             s.getStatus().getMessage().isEmpty() ? null : Redactor.scrubText(s.getStatus().getMessage()),
-                            service, instance, scope, attributes(s.getAttributesList()), events));
+                            service, instance, scope, attributes(s.getAttributesList()), events);
+                    store.add(rec);
+                    Journal j = journal;
+                    if (j != null) j.span(rec);
                 }
             }
         }
@@ -116,6 +126,8 @@ public final class Processor implements Runnable {
         return false;
     }
 
+    void restoreSpan(SpanRecord s) { store.add(s); }
+
     static boolean isOwnPath(String url) {
         return url.endsWith("/v1/spring-metadata") || url.endsWith("/v1/jvm-events");
     }
@@ -125,7 +137,11 @@ public final class Processor implements Runnable {
         if (!doc.isArray()) return;
         for (JsonNode ctx : doc) {
             String app = ctx.path("app").path("name").asText("unknown");
-            if (ctx.path("context").path("parentId").isNull()) springMetadata.put(app, doc);
+            if (ctx.path("context").path("parentId").isNull()) {
+                springMetadata.put(app, doc);
+                Journal j = journal;
+                if (j != null) j.meta(app, doc);
+            }
         }
     }
 

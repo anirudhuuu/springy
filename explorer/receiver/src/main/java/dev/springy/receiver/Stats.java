@@ -18,4 +18,5 @@ public final class Stats {
     public final AtomicLong logBatches = new AtomicLong();
     public final AtomicLong springMetadataDocs = new AtomicLong();
     public final AtomicLong gcEvents = new AtomicLong();
+    public final AtomicLong journalLinesRestored = new AtomicLong();
 }

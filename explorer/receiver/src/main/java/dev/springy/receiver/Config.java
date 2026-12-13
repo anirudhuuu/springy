@@ -15,7 +15,9 @@ public record Config(
         String captureDir,
         String uiDir,
         long debugWorkerDelayMs,
-        int retentionMinutes) {
+        int retentionMinutes,
+        String dataDir,
+        long maxDiskMb) {
 
     public static final int DEFAULT_PORT = 47318;
 
@@ -32,7 +34,14 @@ public record Config(
                 get("SPRINGY_CAPTURE_DIR", null),
                 get("SPRINGY_UI_DIR", null),
                 Long.parseLong(get("SPRINGY_DEBUG_WORKER_DELAY_MS", "0")),
-                Integer.parseInt(get("SPRINGY_RETENTION_MINUTES", "60")));
+                Integer.parseInt(get("SPRINGY_RETENTION_MINUTES", "60")),
+                dataDir(get("SPRINGY_DATA_DIR", System.getProperty("user.home") + "/.springy/data")),
+                Long.parseLong(get("SPRINGY_MAX_DISK_MB", "512")));
+    }
+
+    /** "none" / "off" turns persistence off (memory only, as before Gate 10). */
+    private static String dataDir(String v) {
+        return v == null || v.equalsIgnoreCase("none") || v.equalsIgnoreCase("off") ? null : v;
     }
 
     private static String get(String env, String def) {

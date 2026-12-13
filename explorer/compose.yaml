@@ -13,11 +13,17 @@ services:
       SPRINGY_DEBUG_WORKER_DELAY_MS: ${SPRINGY_DEBUG_WORKER_DELAY_MS:-0}
       SPRINGY_CAPTURE_DIR: ${SPRINGY_CAPTURE_DIR:-}
       SPRINGY_UI_DIR: /ui
+      SPRINGY_DATA_DIR: ${SPRINGY_DATA_DIR:-/data}   # restart-safe recordings (redacted); "none" = memory only
+      SPRINGY_RETENTION_MINUTES: ${SPRINGY_RETENTION_MINUTES:-60}
     volumes:
       - ./ui/dist:/ui:ro
+      - recordings:/data
     ports:
       - "127.0.0.1:47318:47318"
     networks: [springy]
+
+volumes:
+  recordings:
 
 networks:
   springy:

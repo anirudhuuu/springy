@@ -40,6 +40,7 @@ public final class ReceiverMain {
     private final Processor processor;
     private final AtomicLong captureSeq = new AtomicLong();
     private HttpServer server;
+    private Journal journal;
 
     public ReceiverMain(Config config) {
         this.config = config;
@@ -62,6 +63,16 @@ public final class ReceiverMain {
         server.createContext("/v1/", this::ingest);
         server.createContext("/api/", this::api);
         server.createContext("/", this::ui);
+        if (config.dataDir() != null) {
+            long t0 = System.nanoTime();
+            journal = new Journal(Path.of(config.dataDir()), 16L << 20, config.maxDiskMb() << 20);
+            journal.expireOlderThan(System.currentTimeMillis() - config.retentionMinutes() * 60_000L);
+            int lines = journal.replay(processor, stats);
+            if (config.retentionMinutes() > 0) expireOld();
+            log.info(String.format("restored %d records (%d traces) from %s in %d ms", lines, store.traceCount(),
+                    config.dataDir(), (System.nanoTime() - t0) / 1_000_000));
+            processor.journal = journal;
+        }
         Thread worker = new Thread(processor, "springy-processor");
         worker.setDaemon(true);
         worker.start();
@@ -71,6 +82,13 @@ public final class ReceiverMain {
                 t.setDaemon(true);
                 return t;
             }).scheduleAtFixedRate(this::expireOld, 30, 30, java.util.concurrent.TimeUnit.SECONDS);
+        }
+        if (journal != null) {
+            Executors.newSingleThreadScheduledExecutor(r -> {
+                Thread t = new Thread(r, "springy-journal-flush");
+                t.setDaemon(true);
+                return t;
+            }).scheduleAtFixedRate(journal::flush, 1, 1, java.util.concurrent.TimeUnit.SECONDS);
         }
         if (config.captureDir() != null) {
             log.warning("SPRINGY_CAPTURE_DIR is set: raw, UNREDACTED telemetry is being written to " + config.captureDir());
@@ -84,10 +102,14 @@ public final class ReceiverMain {
         long cutoff = (System.currentTimeMillis() - config.retentionMinutes() * 60_000L) * 1_000_000L;
         stats.spansExpired.addAndGet(store.expireOlderThan(cutoff));
         processor.jvmEvents.expireOlderThan(cutoff / 1_000_000L);
+        if (journal != null) {
+            try { journal.expireOlderThan(cutoff / 1_000_000L); } catch (IOException e) { log.fine("journal expiry: " + e); }
+        }
     }
 
     public void stop() {
         if (server != null) server.stop(0);
+        if (journal != null) { try { journal.close(); } catch (IOException ignored) { } }
     }
 
     public int port() { return server.getAddress().getPort(); }
@@ -173,13 +195,18 @@ public final class ReceiverMain {
                 sendJson(ex, 200, out);
             } else if (path.equals("/api/traces") && method.equals("DELETE")) {
                 store.clear();
+                if (journal != null) { // traces must not come back after a restart; keep metadata
+                    journal.clear();
+                    processor.springMetadata.forEach((app, doc) -> journal.meta(app, doc));
+                }
                 sendJson(ex, 200, Map.of("cleared", true));
             } else if (path.equals("/api/data") && method.equals("DELETE")) {
                 store.clear();
                 processor.metrics.clear();
                 processor.springMetadata.clear();
                 processor.jvmEvents.clear();
-                sendJson(ex, 200, Map.of("cleared", List.of("traces", "metrics", "springMetadata", "jvmEvents")));
+                if (journal != null) journal.clear();
+                sendJson(ex, 200, Map.of("cleared", List.of("traces", "metrics", "springMetadata", "jvmEvents", "journal")));
             } else if (path.startsWith("/api/traces/") && method.equals("GET")) {
                 List<SpanRecord> t = store.trace(path.substring("/api/traces/".length()));
                 if (t == null) send(ex, 404, "text/plain", "no such trace");
@@ -252,6 +279,9 @@ public final class ReceiverMain {
         m.put("captureEnabled", config.captureDir() != null);
         m.put("spansExpired", stats.spansExpired.get());
         m.put("gcEvents", stats.gcEvents.get());
+        m.put("persistence", config.dataDir() == null ? "off" : config.dataDir());
+        m.put("journalLinesRestored", stats.journalLinesRestored.get());
+        try { m.put("journalDiskBytes", journal == null ? 0 : journal.diskBytes()); } catch (IOException e) { m.put("journalDiskBytes", -1); }
         m.put("requestsAccepted", stats.requestsAccepted.get());
         m.put("requestsDroppedQueueFull", stats.requestsDroppedQueueFull.get());
         m.put("requestsRejectedTooLarge", stats.requestsRejectedTooLarge.get());

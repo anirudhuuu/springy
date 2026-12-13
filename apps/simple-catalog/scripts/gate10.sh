@@ -1,0 +1,93 @@
+#!/usr/bin/env bash
+# Gate 10: recordings survive a receiver crash/restart.
+#  1. Record traces (ok, slow, failing) + Spring metadata, SIGKILL the receiver, start it again:
+#     same traces, same span details, same metadata, explanation unchanged
+#  2. What reaches disk is the redacted form (card number / email from Gate 8 fixture not in the files)
+#  3. Deletes stick across restarts: DELETE /api/traces keeps metadata, DELETE /api/data wipes all
+#  4. Restore time and disk use for a realistic recording (load from ab)
+# Needs: explorer stack (with the recordings volume) + App A with compose.otel.yaml.
+set -uo pipefail
+ROOT=$(cd "$(dirname "$0")/../../.." && pwd)
+BASE=${BASE:-http://127.0.0.1:8080}
+RECEIVER=${RECEIVER:-http://127.0.0.1:47318}
+EXPLORER="docker compose -f $ROOT/explorer/compose.yaml"
+UI="$ROOT/explorer/ui"
+fail=0
+ok()  { echo "  ✅ $*"; }
+bad() { echo "  ❌ $*"; fail=1; }
+api() { curl -s "$RECEIVER$1"; }
+crash_restart() {
+  sleep 2                                   # > 1 s journal flush interval
+  $EXPLORER kill -s SIGKILL receiver >/dev/null 2>&1
+  $EXPLORER up -d receiver >/dev/null 2>&1
+  for i in $(seq 1 60); do curl -sf "$RECEIVER/api/stats" >/dev/null && return; sleep 0.5; done
+  echo "receiver did not come back"; exit 1
+}
+snapshot() { # trace ids + per-trace span names, plus metadata apps
+  python3 - "$RECEIVER" <<'PY'
+import json, sys, urllib.request
+r = sys.argv[1]; get = lambda p: json.load(urllib.request.urlopen(r + p))
+out = {"traces": {}, "apps": sorted(get("/api/spring-metadata").keys())}
+for t in get("/api/traces?limit=1000"):
+    d = get("/api/traces/" + t["traceId"])
+    out["traces"][t["traceId"]] = sorted((s["spanId"], s["name"], s["statusCode"], s["endNanos"] - s["startNanos"]) for s in d["spans"])
+print(json.dumps(out, sort_keys=True))
+PY
+}
+
+echo "== 1. crash and restore"
+curl -s -X DELETE "$RECEIVER/api/data" >/dev/null
+curl -s -o /dev/null "$BASE/api/items"
+curl -s -o /dev/null "$BASE/api/items/slow-count"
+curl -s -o /dev/null -X POST "$BASE/api/checkout" -H 'Content-Type: application/json' \
+     -d '{"card":"4000 1234 5678 9010","email":"leak.victim@example.com","gatewayToken":"LEAKGW55aa"}'
+for i in $(seq 1 40); do api /api/spring-metadata | grep -q simple-catalog && break; sleep 1; done  # resend ≤30 s
+sleep 2
+before=$(snapshot)
+slow_before=$(cd "$UI" && RECEIVER=$RECEIVER node src/explain-cli.ts latest /api/items/slow-count | python3 -c 'import json,sys; print(json.load(sys.stdin)["sentence"])')
+crash_restart
+after=$(snapshot)
+slow_after=$(cd "$UI" && RECEIVER=$RECEIVER node src/explain-cli.ts latest /api/items/slow-count | python3 -c 'import json,sys; print(json.load(sys.stdin)["sentence"])')
+n=$(echo "$before" | python3 -c 'import json,sys; print(len(json.load(sys.stdin)["traces"]))')
+if [ "$before" = "$after" ] && [ "$n" -ge 3 ]; then ok "$n traces, every span and the metadata identical after SIGKILL + restart"
+else bad "recording changed across restart"; diff <(echo "$before" | python3 -m json.tool) <(echo "$after" | python3 -m json.tool) | head -20; fi
+[ "$slow_before" = "$slow_after" ] && ok "explanation unchanged: $slow_after" || bad "explanation changed: '$slow_before' vs '$slow_after'"
+$EXPLORER logs receiver 2>&1 | grep -o 'restored .*' | tail -1 | sed 's/^/     /'
+
+echo "== 2. disk holds the redacted form only"
+hits=$($EXPLORER exec -T receiver sh -c 'cat /data/journal-*.jsonl' | grep -cE '4000 1234 5678 9010|4000123456789010|leak\.victim@example\.com|LEAKGW55aa' || true)
+[ "$hits" = 0 ] && ok "no card/email/token in journal files" || bad "$hits journal lines contain Gate 8 secrets"
+$EXPLORER exec -T receiver sh -c 'cat /data/journal-*.jsonl' | grep -q '\[number\] rejected for \[email\]' \
+  && ok "failure kept in masked form on disk" || bad "masked checkout failure not on disk"
+
+echo "== 3. deletes stick"
+curl -s -X DELETE "$RECEIVER/api/traces" >/dev/null
+crash_restart
+python3 - "$RECEIVER" <<'PY' && ok "DELETE /api/traces: traces stay gone, metadata kept" || fail=1
+import json, sys, urllib.request
+r = sys.argv[1]; get = lambda p: json.load(urllib.request.urlopen(r + p))
+t, m = get("/api/traces"), get("/api/spring-metadata")
+assert t == [], f"{len(t)} traces came back"
+assert "simple-catalog" in m, list(m)
+PY
+curl -s -X DELETE "$RECEIVER/api/data" >/dev/null
+crash_restart
+python3 - "$RECEIVER" <<'PY' && ok "DELETE /api/data: nothing comes back" || fail=1
+import json, sys, urllib.request
+r = sys.argv[1]; get = lambda p: json.load(urllib.request.urlopen(r + p))
+s = get("/api/stats")
+assert get("/api/traces") == [] and get("/api/spring-metadata") == {}, "data came back"
+assert s["journalLinesRestored"] == 0, s["journalLinesRestored"]
+PY
+
+echo "== 4. restore cost for a realistic recording"
+ab -q -k -n 20000 -c 8 "$BASE/api/items" >/dev/null 2>&1
+sleep 3
+spans=$(api /api/stats | python3 -c 'import json,sys; s=json.load(sys.stdin); print(s["spansStored"], "spans,", round(s["journalDiskBytes"] / 1e6, 1), "MB on disk")')
+crash_restart
+line=$($EXPLORER logs receiver 2>&1 | grep -o 'restored .*' | tail -1)
+heap=$(api /api/stats | python3 -c 'import json,sys; s=json.load(sys.stdin); print(round(s["heapUsedBytes"] / 2**20))')
+echo "     before: $spans; after restart: $line; heap ${heap} MB"
+ok "restore measured (see numbers above)"
+
+[ $fail = 0 ] && echo "Gate 10: PASS" || { echo "Gate 10: FAIL"; exit 1; }
