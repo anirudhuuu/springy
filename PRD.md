@@ -5,7 +5,9 @@
 Version 0.1 · Product discovery · December 13, 2026 · Working product name
 
 > Engineering working copy. Illustrated source: [`Spring_Boot_Runtime_Explorer_PRD_v0.1.pdf`](Spring_Boot_Runtime_Explorer_PRD_v0.1.pdf).
-> Extracted diagrams live in [`docs/prd/diagrams/`](docs/prd/diagrams/). Full page renders: [`docs/prd/pages/`](docs/prd/pages/). Compact build brief: [`docs/prd/BUILD_CONTEXT.md`](docs/prd/BUILD_CONTEXT.md).
+> Extracted diagrams: [`docs/prd/diagrams/`](docs/prd/diagrams/). Build brief: [`docs/prd/BUILD_CONTEXT.md`](docs/prd/BUILD_CONTEXT.md).
+>
+> **Developers shouldn't have to change how they build their applications just to understand how they work.**
 
 ## **1. Executive summary**
 
@@ -423,11 +425,7 @@ This differentiation remains a hypothesis until we test competing products again
 
 The product must be tested against an existing, sufficiently complex application.
 
-The reference application should contain as many of the following characteristics as practical.
-
-![Example reference system (not a mandatory architecture)](docs/prd/diagrams/07-reference-system.png)
-
-Example reference system, not a mandatory architecture.
+The reference application should contain as many of the following characteristics as practical. It is not a mandatory architecture; the graph in §7.2 is an example shape.
 
 The reference system should exercise Spring MVC, Spring Security, JPA/Hibernate, PostgreSQL, HikariCP, downstream HTTP communication, Redis, Kafka, asynchronous processing, transactions and exception handling.
 
@@ -449,37 +447,21 @@ Not all scenarios are required for the first release. They establish a growing v
 
 ## **14. MVP acceptance criteria**
 
-The following checklist represents the proposed definition of a successful first release.
+The following checklist is the proposed definition of a successful first release.
 
-**MVP readiness checklist**
-
-0 / 13
-
-Connect an existing Spring Boot application without modifying its business logic.
-
-Complete onboarding within five minutes on a supported development environment.
-
-Automatically discover registered HTTP endpoints and Spring beans.
-
-Identify observed database and downstream HTTP interactions.
-
-Capture and display individual request execution timelines.
-
-Correlate supported SQL operations with their originating requests.
-
-Display request latency, throughput and error information.
-
-Display basic JVM and connection pool metrics.
-
-Demonstrate functionality on both a monolithic application and a small distributed system.
-
-Keep the monitored application operational if the explorer disconnects.
-
-Avoid collecting secrets and sensitive payloads by default.
-
-Benchmark and document instrumentation overhead.
-
-Operate locally without a mandatory cloud account.
+- [ ] Connect an existing Spring Boot application without modifying its business logic.
+- [ ] Complete onboarding within five minutes on a supported development environment.
+- [ ] Automatically discover registered HTTP endpoints and Spring beans.
+- [ ] Identify observed database and downstream HTTP interactions.
+- [ ] Capture and display individual request execution timelines.
+- [ ] Correlate supported SQL operations with their originating requests.
+- [ ] Display request latency, throughput and error information.
+- [ ] Display basic JVM and connection pool metrics.
+- [ ] Demonstrate functionality on both a monolithic application and a small distributed system.
+- [ ] Keep the monitored application operational if the explorer disconnects.
+- [ ] Avoid collecting secrets and sensitive payloads by default.
+- [ ] Benchmark and document instrumentation overhead.
+- [ ] Operate locally without a mandatory cloud account.
 
 ## **15. Explicitly out of scope for MVP**
 
@@ -587,7 +569,7 @@ Give participants a series of debugging and application comprehension tasks usin
 
 Measure completion time, accuracy, integration effort and perceived usefulness.
 
-Educators and students can be an accessible early validation audience through your existing Java and Spring Boot teaching ecosystem, but professional developer testing should remain a separate validation track.&#x20;
+Educators and students can be an accessible early validation audience, but professional developer testing should remain a separate track.
 
 ### **Commercial validation**
 
@@ -668,23 +650,9 @@ Everything else — visual architecture building, sandboxing, traffic generation
 
 ## **Reference resources**
 
-- [gofunc](https://gofunc.xyz/?utm_source=chatgpt.com)
-- [OpenTelemetry Java instrumentation](https://opentelemetry.io/docs/languages/java/instrumentation/?utm_source=chatgpt.com)
-- [OpenTelemetry supported Java libraries](https://opentelemetry.io/docs/zero-code/java/agent/supported-libraries/?utm_source=chatgpt.com)
-- [Spring Boot Actuator](https://docs.spring.io/spring-boot/reference/actuator/endpoints.html?utm_source=chatgpt.com)
-- [JDK Flight Recorder diagnostics](https://docs.oracle.com/en/java/javase/25/troubleshoot/troubleshoot-performance-issues-using-jfr.html?utm_source=chatgpt.com)
-- [Microsoft Aspire Dashboard](https://aspire.dev/dashboard/?utm_source=chatgpt.com)
-
-## **My assessment after drafting this PRD**
-
-I would preserve this as **PRD v0.1 — Product Discovery**.
-
-I've deliberately retained our ambitious long-term vision while restricting the MVP to existing application integration and runtime exploration. The product name, technical stack, performance targets and prioritization are proposed decisions rather than finalized commitments.
-
-The biggest unresolved question is whether we can provide sufficiently deep Spring-specific visibility with sufficiently little integration effort. The second is whether developers find that visibility more useful than their existing tools.
-
-Those are the two things we need to prove.
-
-And throughout development, I would keep one sentence at the top of our repository:
-
-**Developers shouldn't have to change how they build their applications just to understand how they work.**
+- [gofunc](https://gofunc.xyz/)
+- [OpenTelemetry Java instrumentation](https://opentelemetry.io/docs/languages/java/instrumentation/)
+- [OpenTelemetry supported Java libraries](https://opentelemetry.io/docs/zero-code/java/agent/supported-libraries/)
+- [Spring Boot Actuator](https://docs.spring.io/spring-boot/reference/actuator/endpoints.html)
+- [JDK Flight Recorder diagnostics](https://docs.oracle.com/en/java/javase/25/troubleshoot/troubleshoot-performance-issues-using-jfr.html)
+- [Microsoft Aspire Dashboard](https://aspire.dev/dashboard/)

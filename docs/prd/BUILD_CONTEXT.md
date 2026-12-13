@@ -157,9 +157,7 @@ Sanitize near the source. Configurable retention, storage caps, manual delete. N
 
 ## Reference app to test against
 
-![Reference system](diagrams/07-reference-system.png)
-
-Exercise Spring MVC, Security, JPA/Hibernate, PostgreSQL, HikariCP, downstream HTTP, Redis, Kafka, async, transactions, exceptions. Include reproducible failures: slow API, N+1, exhausted pool, 401, rollback, downed downstream, cache miss, Kafka consumer failure, high allocation / GC.
+Same shape as the architecture graph above. Exercise Spring MVC, Security, JPA/Hibernate, PostgreSQL, HikariCP, downstream HTTP, Redis, Kafka, async, transactions, exceptions. Include reproducible failures: slow API, N+1, exhausted pool, 401, rollback, downed downstream, cache miss, Kafka consumer failure, high allocation / GC.
 
 ## Two questions we must prove
 
