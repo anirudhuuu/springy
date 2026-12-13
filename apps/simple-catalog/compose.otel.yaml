@@ -10,6 +10,7 @@ services:
   app:
     volumes:
       - ../../explorer/agent-notes/lib/opentelemetry-javaagent.jar:/otel/opentelemetry-javaagent.jar:ro
+      - ../../explorer/agent-extension/target/springy-agent-extension.jar:/otel/springy-agent-extension.jar:ro
     environment:
       JAVA_TOOL_OPTIONS: -javaagent:/otel/opentelemetry-javaagent.jar
       OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4318
@@ -17,6 +18,10 @@ services:
       OTEL_METRICS_EXPORTER: none   # Jaeger takes traces only; our receiver will take metrics
       OTEL_LOGS_EXPORTER: none
       OTEL_BSP_SCHEDULE_DELAY: "500"
+      OTEL_JAVAAGENT_EXTENSIONS: /otel/springy-agent-extension.jar
+      OTEL_INSTRUMENTATION_COMMON_CONTROLLER_TELEMETRY_ENABLED: "true"
+      SPRINGY_METADATA_FILE: /tmp/springy-metadata.json
+      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-}
     depends_on:
       jaeger:
         condition: service_started
