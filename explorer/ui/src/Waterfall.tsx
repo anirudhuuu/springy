@@ -5,7 +5,7 @@ const f = (x: number) => (x >= 100 ? x.toFixed(0) : x >= 10 ? x.toFixed(1) : x.t
 
 export function Waterfall({ trace }: { trace: TraceDetail }) {
   const rows = useMemo(() => flatten(buildTree(trace.spans)), [trace]);
-  const e = useMemo(() => explain(trace.spans), [trace]);
+  const e = useMemo(() => explain(trace.spans, trace.gcPauses ?? []), [trace]);
   const [open, setOpen] = useState<string | null>(null);
   const span = Math.max(...rows.map((r) => r.offsetMs + r.durationMs), 0.001);
   const root = rows[0];
@@ -22,6 +22,11 @@ export function Waterfall({ trace }: { trace: TraceDetail }) {
         {e.sentence}
       </p>
 
+      {e.gc && e.gc.share < 0.4 && (
+        <p className="finding" role="note">
+          <strong>{e.gc.message}</strong>
+        </p>
+      )}
       {e.findings.map((x) => (
         <p key={x.sql} className="finding" role="note">
           <strong>{x.message}</strong>

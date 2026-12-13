@@ -1,0 +1,6 @@
+# Bench mode "agent": stock OTel agent, no springy extension.
+services:
+  shop:
+    environment:
+      OTEL_JAVAAGENT_EXTENSIONS: ""
+      SPRINGY_RECEIVER_URL: ""

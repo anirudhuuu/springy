@@ -25,6 +25,7 @@ import java.util.logging.Logger;
  *   <li>OTLP/HTTP protobuf: POST /v1/traces, /v1/metrics, /v1/logs</li>
  *   <li>Spring metadata from our agent extension: POST /v1/spring-metadata</li>
  *   <li>Read API for the UI: GET /api/stats, /api/traces, /api/traces/{id}, /api/spring-metadata; DELETE /api/traces</li>
+ *   <li>DELETE /api/data wipes everything held: traces, metrics, Spring metadata</li>
  * </ul>
  * Ingest never blocks: requests go into a bounded queue; when it is full the request is dropped and counted.
  */
@@ -64,9 +65,25 @@ public final class ReceiverMain {
         Thread worker = new Thread(processor, "springy-processor");
         worker.setDaemon(true);
         worker.start();
+        if (config.retentionMinutes() > 0) {
+            Executors.newSingleThreadScheduledExecutor(r -> {
+                Thread t = new Thread(r, "springy-retention");
+                t.setDaemon(true);
+                return t;
+            }).scheduleAtFixedRate(this::expireOld, 30, 30, java.util.concurrent.TimeUnit.SECONDS);
+        }
+        if (config.captureDir() != null) {
+            log.warning("SPRINGY_CAPTURE_DIR is set: raw, UNREDACTED telemetry is being written to " + config.captureDir());
+        }
         server.start();
         log.info("springy receiver listening on " + config.bindHost() + ":" + config.port()
                 + " (queue " + config.queueCapacity() + ", max spans " + config.maxSpans() + ")");
+    }
+
+    void expireOld() {
+        long cutoff = (System.currentTimeMillis() - config.retentionMinutes() * 60_000L) * 1_000_000L;
+        stats.spansExpired.addAndGet(store.expireOlderThan(cutoff));
+        processor.jvmEvents.expireOlderThan(cutoff / 1_000_000L);
     }
 
     public void stop() {
@@ -85,12 +102,13 @@ public final class ReceiverMain {
                 case "/v1/metrics" -> Envelope.Signal.METRICS;
                 case "/v1/logs" -> Envelope.Signal.LOGS;
                 case "/v1/spring-metadata" -> Envelope.Signal.SPRING_METADATA;
+                case "/v1/jvm-events" -> Envelope.Signal.JVM_EVENTS;
                 default -> null;
             };
             if (signal == null) { send(ex, 404, "text/plain", "unknown signal"); return; }
 
             String type = Optional.ofNullable(ex.getRequestHeaders().getFirst("Content-Type")).orElse("");
-            boolean wantJson = signal == Envelope.Signal.SPRING_METADATA;
+            boolean wantJson = signal == Envelope.Signal.SPRING_METADATA || signal == Envelope.Signal.JVM_EVENTS;
             if (wantJson ? !type.startsWith("application/json") : !type.startsWith("application/x-protobuf")) {
                 stats.requestsRejectedBadType.incrementAndGet();
                 send(ex, 415, "text/plain", wantJson ? "application/json required" : "application/x-protobuf required");
@@ -129,7 +147,7 @@ public final class ReceiverMain {
         try {
             Path dir = Path.of(config.captureDir());
             Files.createDirectories(dir);
-            String ext = signal == Envelope.Signal.SPRING_METADATA ? "json" : "pb";
+            String ext = signal == Envelope.Signal.SPRING_METADATA || signal == Envelope.Signal.JVM_EVENTS ? "json" : "pb";
             Files.write(dir.resolve(String.format("%05d-%s.%s", captureSeq.incrementAndGet(),
                     signal.name().toLowerCase(), ext)), body);
         } catch (IOException e) {
@@ -156,10 +174,16 @@ public final class ReceiverMain {
             } else if (path.equals("/api/traces") && method.equals("DELETE")) {
                 store.clear();
                 sendJson(ex, 200, Map.of("cleared", true));
+            } else if (path.equals("/api/data") && method.equals("DELETE")) {
+                store.clear();
+                processor.metrics.clear();
+                processor.springMetadata.clear();
+                processor.jvmEvents.clear();
+                sendJson(ex, 200, Map.of("cleared", List.of("traces", "metrics", "springMetadata", "jvmEvents")));
             } else if (path.startsWith("/api/traces/") && method.equals("GET")) {
                 List<SpanRecord> t = store.trace(path.substring("/api/traces/".length()));
                 if (t == null) send(ex, 404, "text/plain", "no such trace");
-                else sendJson(ex, 200, TraceView.detail(t));
+                else sendJson(ex, 200, TraceView.detail(t, processor.jvmEvents));
             } else if (path.equals("/api/graph") && method.equals("GET")) {
                 long sinceMin = Long.parseLong(q.getOrDefault("sinceMinutes", "0"));
                 long since = sinceMin <= 0 ? 0 : System.currentTimeMillis() * 1_000_000L - sinceMin * 60_000_000_000L;
@@ -170,6 +194,10 @@ public final class ReceiverMain {
                 long sinceMin = Long.parseLong(q.getOrDefault("sinceMinutes", "5"));
                 long since = sinceMin <= 0 ? 0 : System.currentTimeMillis() * 1_000_000L - sinceMin * 60_000_000_000L;
                 sendJson(ex, 200, processor.metrics.query(q.get("service"), q.get("prefix"), since));
+            } else if (path.equals("/api/jvm-events") && method.equals("GET")) {
+                long sinceMin = Long.parseLong(q.getOrDefault("sinceMinutes", "5"));
+                long since = sinceMin <= 0 ? 0 : System.currentTimeMillis() - sinceMin * 60_000L;
+                sendJson(ex, 200, processor.jvmEvents.query(q.get("service"), since));
             } else if (path.equals("/api/spring-metadata") && method.equals("GET")) {
                 sendJson(ex, 200, processor.springMetadata);
             } else {
@@ -220,6 +248,10 @@ public final class ReceiverMain {
     Map<String, Object> statsJson() {
         Runtime rt = Runtime.getRuntime();
         Map<String, Object> m = new LinkedHashMap<>();
+        m.put("retentionMinutes", config.retentionMinutes());
+        m.put("captureEnabled", config.captureDir() != null);
+        m.put("spansExpired", stats.spansExpired.get());
+        m.put("gcEvents", stats.gcEvents.get());
         m.put("requestsAccepted", stats.requestsAccepted.get());
         m.put("requestsDroppedQueueFull", stats.requestsDroppedQueueFull.get());
         m.put("requestsRejectedTooLarge", stats.requestsRejectedTooLarge.get());

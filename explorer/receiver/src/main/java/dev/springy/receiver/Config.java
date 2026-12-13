@@ -14,7 +14,8 @@ public record Config(
         Set<String> allowedHosts,
         String captureDir,
         String uiDir,
-        long debugWorkerDelayMs) {
+        long debugWorkerDelayMs,
+        int retentionMinutes) {
 
     public static final int DEFAULT_PORT = 47318;
 
@@ -30,7 +31,8 @@ public record Config(
                         .collect(Collectors.toUnmodifiableSet()),
                 get("SPRINGY_CAPTURE_DIR", null),
                 get("SPRINGY_UI_DIR", null),
-                Long.parseLong(get("SPRINGY_DEBUG_WORKER_DELAY_MS", "0")));
+                Long.parseLong(get("SPRINGY_DEBUG_WORKER_DELAY_MS", "0")),
+                Integer.parseInt(get("SPRINGY_RETENTION_MINUTES", "60")));
     }
 
     private static String get(String env, String def) {

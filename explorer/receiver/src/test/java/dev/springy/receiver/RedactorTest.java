@@ -30,4 +30,23 @@ class RedactorTest {
     @Test void ordinaryValuesPass() {
         assertEquals("/api/items", Redactor.sanitize("http.route", "/api/items"));
     }
+
+    @Test void freeTextIsScrubbed() {
+        String msg = "Card 4111 1111 1111 1111 declined for bob@example.com, token=sk_live_abc123 Bearer eyJhbGciOi.eyJzdWIi.sig_x9";
+        String out = Redactor.sanitize("exception.message", msg);
+        assertFalse(out.contains("4111"), out);
+        assertFalse(out.contains("bob@example.com"), out);
+        assertFalse(out.contains("sk_live_abc123"), out);
+        assertFalse(out.contains("eyJ"), out);
+        assertTrue(out.startsWith("Card [number] declined"), out);
+    }
+
+    @Test void stackTracesKeepTheirShape() {
+        String st = "java.lang.IllegalStateException: boom password=hunter2\n\tat com.x.Foo.bar(Foo.java:42)\nCaused by: java.sql.SQLException: timeout";
+        String out = Redactor.sanitize("exception.stacktrace", st);
+        assertFalse(out.contains("hunter2"));
+        assertTrue(out.contains("com.x.Foo.bar(Foo.java:42)"));
+        assertTrue(out.contains("Caused by: java.sql.SQLException: timeout"));
+        assertEquals("GET /api/items/{id}", Redactor.sanitize("http.route", "GET /api/items/{id}"));
+    }
 }

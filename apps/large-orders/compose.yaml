@@ -36,6 +36,8 @@ services:
       DB_URL: jdbc:postgresql://postgres:5432/orders
       KAFKA: kafka:9092
       PAYMENTS_URL: http://payment-service:8080
+      # Small heap so the /api/orders/export fixture causes real GC pressure (Gate 9).
+      JDK_JAVA_OPTIONS: "-Xmx128m"
     ports: ["127.0.0.1:8101:8080"]
     depends_on:
       postgres: { condition: service_healthy }

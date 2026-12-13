@@ -17,12 +17,37 @@ export interface Span {
   events?: { name: string; timeNanos: number; attributes: Record<string, unknown> }[];
 }
 
+export interface GcPause {
+  service: string;
+  gc: string;
+  action: string;
+  cause: string;
+  startNanos: number;
+  durationMillis: number;
+  /** Part of the pause inside the time this service spent on the trace. */
+  overlapMillis: number;
+}
+
 export interface TraceDetail {
   traceId: string;
   name: string;
   durationMillis: number;
   spans: Span[];
+  gcPauses?: GcPause[];
 }
+
+/** GC pauses inside the request: the app's threads were stopped, whatever span was "running". */
+export interface GcImpact {
+  pausedMs: number;
+  share: number;
+  count: number;
+  longest: GcPause;
+  message: string;
+}
+
+/** Above this share of the request, GC is called out; above GC_LEAD_SHARE it leads the explanation. */
+export const GC_NOTE_SHARE = 0.1;
+export const GC_LEAD_SHARE = 0.4;
 
 export type Category =
   | "http-server"
@@ -273,15 +298,36 @@ export interface Explanation {
   hotspotShare: number;
   byCategory: { category: Category; selfMs: number; share: number }[];
   sentence: string;
+  gc: GcImpact | null;
 }
 
 const fmt = (x: number) => (x >= 100 ? x.toFixed(0) : x >= 10 ? x.toFixed(1) : x.toFixed(2));
 
 /** Where did the time go? Uses self-time, so nested and parallel spans are never double-counted. */
-export function explain(spans: Span[]): Explanation {
+/**
+ * Union of pause intervals inside the root request window, so overlapping pauses are not double-counted.
+ * Pauses come from any app in the trace (the receiver matched each to that app's part of it): a
+ * downstream service stuck in GC delays the whole request.
+ */
+export function gcImpact(pauses: GcPause[], rootService: string, startNs: number, endNs: number, totalMs: number): GcImpact | null {
+  const mine = pauses;
+  if (mine.length === 0 || totalMs <= 0) return null;
+  const iv = mine.map((p) => [p.startNanos / 1e6, p.startNanos / 1e6 + p.durationMillis] as [number, number]);
+  const pausedMs = coveredMs(iv, startNs / 1e6, endNs / 1e6);
+  const share = pausedMs / totalMs;
+  if (share < GC_NOTE_SHARE) return null;
+  const longest = mine.reduce((a, b) => (b.durationMillis > a.durationMillis ? b : a));
+  const message =
+    `${longest.service === rootService ? "The JVM" : `${longest.service}'s JVM`} was paused for garbage collection for ${fmt(pausedMs)} ms of this ${fmt(totalMs)} ms request (${Math.round(share * 100)}%)` +
+    `${mine.length > 1 ? ` across ${mine.length} pauses` : ""}; longest: ${longest.gc}, ${fmt(longest.durationMillis)} ms (${longest.cause}). ` +
+    `No application code ran during a pause, so any step overlapping it looks slower than it is.`;
+  return { pausedMs, share, count: mine.length, longest, message };
+}
+
+export function explain(spans: Span[], gcPauses: GcPause[] = []): Explanation {
   const roots = buildTree(spans);
   const rows = flatten(roots);
-  if (rows.length === 0) return { failure: null, findings: [], rollbackUnknown: false, totalMs: 0, hotspot: null, hotspotShare: 0, byCategory: [], sentence: "No spans." };
+  if (rows.length === 0) return { failure: null, findings: [], rollbackUnknown: false, totalMs: 0, hotspot: null, hotspotShare: 0, byCategory: [], sentence: "No spans.", gc: null };
   const root = roots[0];
   const totalMs = root.durationMs;
   // Only spans inside the main request count toward its time.
@@ -318,5 +364,7 @@ export function explain(spans: Span[]): Explanation {
   const lead = failure
     ? `Failed${status ? ` (${status})` : ""} in ${failure.where}${root.span.serviceName !== failure.service ? ` [${failure.service}]` : ""}: ${failure.type}${failure.message ? `: ${failure.message}` : ""}. `
     : "";
-  return { sentence: lead + sentence, failure, findings, rollbackUnknown, totalMs, hotspot, hotspotShare, byCategory };
+  const gc = gcImpact(gcPauses, root.span.serviceName, root.span.startNanos, root.span.endNanos, totalMs);
+  const body = gc && gc.share >= GC_LEAD_SHARE ? `${gc.message} Apart from that: ${sentence}` : sentence;
+  return { sentence: lead + body, failure, findings, rollbackUnknown, totalMs, hotspot, hotspotShare, byCategory, gc };
 }

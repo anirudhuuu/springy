@@ -15,13 +15,14 @@ if (id === "latest") {
   traceId = hit.traceId;
 }
 const t = (await (await fetch(`${base}/api/traces/${traceId}`)).json()) as TraceDetail;
-const e = explain(t.spans);
+const e = explain(t.spans, t.gcPauses ?? []);
 console.log(JSON.stringify({
   traceId,
   sentence: e.sentence,
   hotspot: e.hotspot && { label: e.hotspot.label, category: e.hotspot.category, service: e.hotspot.span.serviceName, selfMs: e.hotspot.selfMs, sql: e.hotspot.detail },
   hotspotShare: e.hotspotShare,
   failure: e.failure,
+  gc: e.gc && { pausedMs: e.gc.pausedMs, share: e.gc.share, count: e.gc.count, longest: e.gc.longest.gc, cause: e.gc.longest.cause },
   findings: e.findings.map((x) => ({ kind: x.kind, count: x.count, sql: x.sql, message: x.message })),
   rows: flatten(buildTree(t.spans)).map((n) => `${"  ".repeat(n.depth)}${n.label} [${CATEGORY_LABEL[n.category]}] ${n.durationMs.toFixed(1)}ms self ${n.selfMs.toFixed(1)}ms`),
 }, null, 1));

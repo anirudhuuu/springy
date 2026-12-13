@@ -51,6 +51,19 @@ public final class SpanStore {
         return traces.values().stream().map(List::copyOf).toList();
     }
 
+    /** Drops whole traces whose newest span ended before the cutoff. @return spans removed. */
+    public synchronized int expireOlderThan(long cutoffEpochNanos) {
+        int removed = 0;
+        Iterator<List<SpanRecord>> it = traces.values().iterator();
+        while (it.hasNext()) {
+            List<SpanRecord> t = it.next();
+            long newest = 0;
+            for (SpanRecord r : t) newest = Math.max(newest, Math.max(r.endNanos(), r.startNanos()));
+            if (newest < cutoffEpochNanos) { removed += t.size(); spanCount -= t.size(); it.remove(); }
+        }
+        return removed;
+    }
+
     public synchronized void clear() {
         traces.clear();
         spanCount = 0;

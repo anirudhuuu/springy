@@ -35,4 +35,14 @@ class SpanStoreTest {
         SpanRecord server = new SpanRecord("t", "p", "missing-upstream", "GET /x", "SERVER", 1, 9, "UNSET", null, "svc", "", "tomcat", Map.of(), List.of());
         assertEquals("p", TraceView.root(List.of(child, server)).spanId());
     }
+
+    @Test void expiresTracesPastRetention() {
+        SpanStore store = new SpanStore(100, new Stats());
+        store.add(new SpanRecord("old", "a", null, "n", "SERVER", 10, 20, "UNSET", null, "svc", "", "s", Map.of(), List.of()));
+        store.add(new SpanRecord("new", "b", null, "n", "SERVER", 1000, 2000, "UNSET", null, "svc", "", "s", Map.of(), List.of()));
+        assertEquals(1, store.expireOlderThan(500));
+        assertNull(store.trace("old"));
+        assertNotNull(store.trace("new"));
+        assertEquals(1, store.spanCount());
+    }
 }

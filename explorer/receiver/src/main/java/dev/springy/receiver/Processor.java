@@ -30,6 +30,7 @@ public final class Processor implements Runnable {
     final MetricStore metrics = new MetricStore();
     /** Latest Spring metadata per app name (bounded by number of apps). */
     final Map<String, JsonNode> springMetadata = new ConcurrentHashMap<>();
+    final JvmEventStore jvmEvents = new JvmEventStore();
 
     public Processor(BlockingQueue<Envelope> queue, SpanStore store, Stats stats, long debugDelayMs) {
         this.queue = queue;
@@ -68,6 +69,7 @@ public final class Processor implements Runnable {
             }
             case LOGS -> { ExportLogsServiceRequest.parseFrom(e.body()); stats.logBatches.incrementAndGet(); }
             case SPRING_METADATA -> ingestSpringMetadata(JSON.readTree(e.body()));
+            case JVM_EVENTS -> stats.gcEvents.addAndGet(jvmEvents.ingest(JSON.readTree(e.body())));
         }
     }
 
@@ -95,23 +97,27 @@ public final class Processor implements Runnable {
                             s.getName(), kind(s.getKind()),
                             s.getStartTimeUnixNano(), s.getEndTimeUnixNano(),
                             s.getStatus().getCode().name().replace("STATUS_CODE_", ""),
-                            s.getStatus().getMessage().isEmpty() ? null : s.getStatus().getMessage(),
+                            s.getStatus().getMessage().isEmpty() ? null : Redactor.scrubText(s.getStatus().getMessage()),
                             service, instance, scope, attributes(s.getAttributesList()), events));
                 }
             }
         }
     }
 
-    /** Our extension's own upload to /v1/spring-metadata gets traced by the agent; never show it. */
+    /** Our extension's own uploads (/v1/spring-metadata, /v1/jvm-events) get traced by the agent; never show them. */
     static boolean isOwnTraffic(Span s) {
         if (s.getKind() != Span.SpanKind.SPAN_KIND_CLIENT) return false;
         for (KeyValue kv : s.getAttributesList()) {
             String k = kv.getKey();
-            if ((k.equals("url.full") || k.equals("http.url")) && kv.getValue().getStringValue().endsWith("/v1/spring-metadata")) {
+            if ((k.equals("url.full") || k.equals("http.url")) && isOwnPath(kv.getValue().getStringValue())) {
                 return true;
             }
         }
         return false;
+    }
+
+    static boolean isOwnPath(String url) {
+        return url.endsWith("/v1/spring-metadata") || url.endsWith("/v1/jvm-events");
     }
 
     void ingestSpringMetadata(JsonNode doc) {

@@ -119,3 +119,27 @@ describe("failure root cause", () => {
     expect(e.sentence).toMatch(/^Failed \(500\) in tx: SQLTransientConnectionException/);
   });
 });
+
+describe("GC pauses", () => {
+  const req = () => [span("root", null, 0, 200, { kind: "SERVER" }), span("ctrl", "root", 10, 190, { scope: "io.opentelemetry.spring-webmvc-6.0" })];
+  const pause = (startMs: number, ms: number, service = "svc") =>
+    ({ service, gc: "G1 Young Generation", action: "end of minor GC", cause: "G1 Evacuation Pause", startNanos: startMs * 1e6, durationMillis: ms, overlapMillis: ms });
+
+  it("leads with GC when pauses cover most of the request", () => {
+    const e = explain(req(), [pause(20, 80), pause(90, 50)]);
+    expect(e.gc?.pausedMs).toBe(120); // 20–140 union, not 130
+    expect(e.sentence).toMatch(/^The JVM was paused for garbage collection for 120 ms of this 200 ms request \(60%\) across 2 pauses/);
+  });
+  it("notes, but does not lead with, a moderate pause", () => {
+    const e = explain(req(), [pause(50, 30)]);
+    expect(e.gc?.share).toBeCloseTo(0.15);
+    expect(e.sentence).not.toMatch(/garbage/);
+  });
+  it("ignores small pauses and clips to the request", () => {
+    expect(explain(req(), [pause(50, 5)]).gc).toBeNull();
+    expect(explain(req(), [pause(-500, 520)]).gc).toBeNull(); // only 20 ms inside
+  });
+  it("names the downstream app whose JVM paused", () => {
+    expect(explain(req(), [pause(20, 150, "order-service")]).sentence).toMatch(/^order-service's JVM was paused/);
+  });
+});

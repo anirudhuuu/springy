@@ -42,6 +42,7 @@ public final class MetadataCollector {
             }
         });
         System.getProperties().put("springy.contextCallback", callback);
+        GcEvents.install(worker);
         // Receiver may start after the app, or restart: re-send the (small) document periodically.
         worker.scheduleWithFixedDelay(() -> {
             try { sendToReceiver(); } catch (Throwable ignored) { }
@@ -64,6 +65,7 @@ public final class MetadataCollector {
         j.key("app").obj();
         String springName = (String) call(env, "getProperty", "spring.application.name");
         j.field("name", AppNames.resolve(springName));
+        GcEvents.setAppName(AppNames.resolve(springName));
         j.field("nameSource", springName != null && !springName.isBlank() ? "spring.application.name" : "derived");
         j.field("javaVersion", System.getProperty("java.version"));
         j.field("javaVendor", System.getProperty("java.vendor"));
