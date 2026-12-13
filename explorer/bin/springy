@@ -1,0 +1,130 @@
+#!/usr/bin/env bash
+# springy: run the Spring Boot Runtime Explorer on your machine, no Docker.
+#
+#   springy start                 start the explorer (receiver + UI) in the background → http://127.0.0.1:47318
+#   springy stop | status | logs
+#   springy run -- <command>      start the explorer if needed, then run your app with the agent attached
+#                                   e.g. springy run -- mvn spring-boot:run
+#                                        springy run -- java -jar target/app.jar
+#   springy env                   print JAVA_TOOL_OPTIONS to paste into your IDE run configuration
+#                                   (or: eval "$(springy env --export)" in a shell)
+#   springy build                 build the receiver, extension and UI from source (JDK 21+, Maven, Node)
+#
+# Needs Java 21+ for the explorer itself; your app can be on Java 17+.
+# Settings (env): SPRINGY_PORT (47318), SPRINGY_HOME (~/.springy: logs, pid), SPRINGY_DATA_DIR (off; set to keep
+# recordings across restarts), SPRINGY_RETENTION_MINUTES (60).
+set -euo pipefail
+
+BIN=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+EXPLORER=$(cd "$BIN/.." && pwd)
+PORT=${SPRINGY_PORT:-47318}
+HOME_DIR=${SPRINGY_HOME:-$HOME/.springy}
+PIDFILE="$HOME_DIR/receiver.pid"
+LOG="$HOME_DIR/receiver.log"
+URL="http://127.0.0.1:$PORT"
+
+RECEIVER_JAR="$EXPLORER/receiver/target/springy-receiver.jar"
+EXT_JAR="$EXPLORER/agent-extension/target/springy-agent-extension.jar"
+AGENT_JAR="$EXPLORER/agent-notes/lib/opentelemetry-javaagent.jar"
+AGENT_PROPS="$EXPLORER/agent-notes/springy-agent.properties"
+UI_DIR="$EXPLORER/ui/dist"
+
+die() { echo "springy: $*" >&2; exit 1; }
+say() { echo "springy: $*" >&2; }
+
+java_major() { # $1 = java binary
+  "$1" -XshowSettings:properties -version 2>&1 | awk -F'= ' '/java.specification.version/{print $2}' | cut -d. -f1
+}
+
+find_java() {
+  local j=${JAVA_HOME:+$JAVA_HOME/bin/java}
+  [ -n "$j" ] && [ -x "$j" ] || j=$(command -v java || true)
+  [ -n "$j" ] || die "Java not found. Install JDK 21+ or set JAVA_HOME."
+  local v; v=$(java_major "$j")
+  [ "${v:-0}" -ge 21 ] || die "the explorer needs Java 21+ (found $v at $j). Set JAVA_HOME to a JDK 21+."
+  echo "$j"
+}
+
+check_artifacts() {
+  local missing=()
+  [ -f "$RECEIVER_JAR" ] || missing+=("receiver jar")
+  [ -f "$EXT_JAR" ] || missing+=("agent extension jar")
+  [ -f "$UI_DIR/index.html" ] || missing+=("UI build")
+  [ ${#missing[@]} -eq 0 ] || die "missing: ${missing[*]}. Run: springy build"
+  [ -f "$AGENT_JAR" ] || { say "downloading the OpenTelemetry agent (pinned, checksum verified)"; "$EXPLORER/agent-notes/fetch-agent.sh" >&2; }
+}
+
+running() { curl -sf -o /dev/null "$URL/api/stats"; }
+
+start() {
+  if running; then say "already running at $URL"; return; fi
+  check_artifacts
+  local java; java=$(find_java)
+  mkdir -p "$HOME_DIR"
+  if lsof -nP -iTCP:"$PORT" -sTCP:LISTEN >/dev/null 2>&1; then
+    die "port $PORT is taken by another program. Set SPRINGY_PORT to another port."
+  fi
+  SPRINGY_PORT=$PORT SPRINGY_UI_DIR="$UI_DIR" nohup "$java" -Xmx256m -XX:+ExitOnOutOfMemoryError \
+      -jar "$RECEIVER_JAR" >"$LOG" 2>&1 &
+  echo $! >"$PIDFILE"
+  for _ in $(seq 1 50); do running && { say "explorer running at $URL  (logs: $LOG)"; return; }; sleep 0.2; done
+  tail -20 "$LOG" >&2; die "explorer did not start"
+}
+
+stop() {
+  if [ -f "$PIDFILE" ] && kill -0 "$(cat "$PIDFILE")" 2>/dev/null; then
+    kill "$(cat "$PIDFILE")"; rm -f "$PIDFILE"; say "stopped"
+  else
+    say "not running (started by this script)"
+  fi
+}
+
+agent_opts() {
+  echo "-javaagent:$AGENT_JAR -Dotel.javaagent.extensions=$EXT_JAR -Dotel.javaagent.configuration-file=$AGENT_PROPS -Dotel.exporter.otlp.endpoint=$URL -Dspringy.receiver.url=$URL"
+}
+
+env_cmd() {
+  check_artifacts
+  if [ "${1:-}" = "--export" ]; then
+    echo "export JAVA_TOOL_OPTIONS=\"${JAVA_TOOL_OPTIONS:+$JAVA_TOOL_OPTIONS }$(agent_opts)\""
+  else
+    echo "Add to your run configuration (IntelliJ: Run > Edit Configurations > VM options; VS Code: vmArgs):"
+    echo
+    echo "  $(agent_opts)"
+    echo
+    echo "or as an environment variable:  JAVA_TOOL_OPTIONS=$(agent_opts)"
+    echo
+    echo "Then start the explorer (springy start) and open $URL"
+  fi
+}
+
+run_cmd() {
+  [ "${1:-}" = "--" ] && shift
+  [ $# -gt 0 ] || die "usage: springy run -- <command that starts your app>"
+  start
+  say "attaching the agent; open $URL once the app is up"
+  JAVA_TOOL_OPTIONS="${JAVA_TOOL_OPTIONS:+$JAVA_TOOL_OPTIONS }$(agent_opts)" exec "$@"
+}
+
+build() {
+  command -v mvn >/dev/null || die "Maven not found (needed for springy build)"
+  find_java >/dev/null
+  command -v npm >/dev/null || die "Node/npm not found (needed to build the UI)"
+  (cd "$EXPLORER/receiver" && mvn -q -B package -DskipTests)
+  (cd "$EXPLORER/agent-extension" && mvn -q -B package -DskipTests)
+  (cd "$EXPLORER/ui" && npm ci --silent && npm run -s build)
+  "$EXPLORER/agent-notes/fetch-agent.sh" >&2
+  say "built. Next: springy start"
+}
+
+case "${1:-help}" in
+  start) start ;;
+  stop) stop ;;
+  status) running && { echo "running at $URL"; curl -s "$URL/api/stats"; echo; } || { echo "not running"; exit 1; } ;;
+  logs) exec tail -f "$LOG" ;;
+  env) shift; env_cmd "$@" ;;
+  run) shift; run_cmd "$@" ;;
+  build) build ;;
+  help|-h|--help) sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//' ;;
+  *) die "unknown command '$1' (try: springy help)" ;;
+esac
