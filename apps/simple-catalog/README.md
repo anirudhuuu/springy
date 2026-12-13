@@ -28,12 +28,14 @@ Start only Postgres (`docker compose up -d postgres`), then run `mvn spring-boot
 
 The agent attaches through `JAVA_TOOL_OPTIONS=-javaagent:...`, with no code change. See `explorer/agent-notes`.
 
-## With the stock OTel agent (Gate 1)
+## With the explorer attached (Gates 1, 1.5, 2)
 
 ```sh
-../../explorer/agent-notes/fetch-agent.sh          # pinned agent 2.34.0, sha1-checked
+../../explorer/agent-notes/fetch-agent.sh                # pinned agent 2.34.0, sha1-checked
+(cd ../../explorer/agent-extension && mvn -q package)    # Spring metadata extension
+(cd ../../explorer/receiver && mvn -q package)           # local receiver
 docker compose -f compose.yaml -f compose.otel.yaml up -d --build
-./scripts/gate1.sh
+./scripts/gate1.sh && ./scripts/gate1_5.sh && ./scripts/gate2.sh
 ```
 
-Jaeger (temporary checker, http://127.0.0.1:16686) receives the traces. Our own receiver replaces it next.
+The receiver listens on http://127.0.0.1:47318 (`/api/stats`, `/api/traces`, `/api/spring-metadata`).

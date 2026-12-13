@@ -1,11 +1,20 @@
-# Overlay: attach the stock OTel Java agent to App A. No image or code change.
-#   docker compose -f compose.yaml -f compose.otel.yaml up -d
-# Jaeger is a TEMPORARY sanity check for Gate 1; our own receiver replaces it.
+# Overlay: attach the stock OTel Java agent + our extension to App A. No image or code change.
+#   (cd ../../explorer/receiver && mvn -q package) && (cd ../../explorer/agent-extension && mvn -q package)
+#   docker compose -f compose.yaml -f compose.otel.yaml up -d --build
 services:
-  jaeger:
-    image: jaegertracing/jaeger:2.23.0
+  receiver:
+    build: ../../explorer/receiver
+    environment:
+      SPRINGY_BIND: 0.0.0.0                      # inside the Docker network only; host port is loopback
+      SPRINGY_ALLOWED_HOSTS: localhost,127.0.0.1,[::1],receiver
+      SPRINGY_QUEUE_CAPACITY: ${SPRINGY_QUEUE_CAPACITY:-256}
+      SPRINGY_MAX_SPANS: ${SPRINGY_MAX_SPANS:-50000}
+      SPRINGY_DEBUG_WORKER_DELAY_MS: ${SPRINGY_DEBUG_WORKER_DELAY_MS:-0}
+      SPRINGY_CAPTURE_DIR: ${SPRINGY_CAPTURE_DIR:-}
+    volumes:
+      - ./fixtures:/fixtures
     ports:
-      - "127.0.0.1:16686:16686"
+      - "127.0.0.1:47318:47318"
 
   app:
     volumes:
@@ -13,15 +22,14 @@ services:
       - ../../explorer/agent-extension/target/springy-agent-extension.jar:/otel/springy-agent-extension.jar:ro
     environment:
       JAVA_TOOL_OPTIONS: -javaagent:/otel/opentelemetry-javaagent.jar
-      OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4318
+      OTEL_JAVAAGENT_EXTENSIONS: /otel/springy-agent-extension.jar
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://receiver:47318
       OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
-      OTEL_METRICS_EXPORTER: none   # Jaeger takes traces only; our receiver will take metrics
+      OTEL_METRICS_EXPORTER: otlp
+      OTEL_METRIC_EXPORT_INTERVAL: "2000"
       OTEL_LOGS_EXPORTER: none
       OTEL_BSP_SCHEDULE_DELAY: "500"
-      OTEL_JAVAAGENT_EXTENSIONS: /otel/springy-agent-extension.jar
       OTEL_INSTRUMENTATION_COMMON_CONTROLLER_TELEMETRY_ENABLED: "true"
       SPRINGY_METADATA_FILE: /tmp/springy-metadata.json
+      SPRINGY_RECEIVER_URL: http://receiver:47318
       SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-}
-    depends_on:
-      jaeger:
-        condition: service_started

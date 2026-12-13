@@ -1,0 +1,222 @@
+package dev.springy.receiver;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.SerializationFeature;
+import com.sun.net.httpserver.HttpExchange;
+import com.sun.net.httpserver.HttpServer;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.*;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.logging.Logger;
+
+/**
+ * Local telemetry receiver.
+ * <ul>
+ *   <li>OTLP/HTTP protobuf: POST /v1/traces, /v1/metrics, /v1/logs</li>
+ *   <li>Spring metadata from our agent extension: POST /v1/spring-metadata</li>
+ *   <li>Read API for the UI: GET /api/stats, /api/traces, /api/traces/{id}, /api/spring-metadata; DELETE /api/traces</li>
+ * </ul>
+ * Ingest never blocks: requests go into a bounded queue; when it is full the request is dropped and counted.
+ */
+public final class ReceiverMain {
+    private static final Logger log = Logger.getLogger("springy.receiver");
+    static final ObjectMapper JSON = new ObjectMapper().disable(SerializationFeature.FAIL_ON_EMPTY_BEANS);
+
+    private final Config config;
+    private final Stats stats = new Stats();
+    private final BlockingQueue<Envelope> queue;
+    private final SpanStore store;
+    private final Processor processor;
+    private final AtomicLong captureSeq = new AtomicLong();
+    private HttpServer server;
+
+    public ReceiverMain(Config config) {
+        this.config = config;
+        this.queue = new ArrayBlockingQueue<>(config.queueCapacity());
+        this.store = new SpanStore(config.maxSpans(), stats);
+        this.processor = new Processor(queue, store, stats, config.debugWorkerDelayMs());
+    }
+
+    public static void main(String[] args) throws IOException {
+        new ReceiverMain(Config.fromEnvironment()).start();
+    }
+
+    public void start() throws IOException {
+        server = HttpServer.create(new InetSocketAddress(config.bindHost(), config.port()), 128);
+        server.setExecutor(Executors.newFixedThreadPool(4, r -> {
+            Thread t = new Thread(r, "springy-http");
+            t.setDaemon(true);
+            return t;
+        }));
+        server.createContext("/v1/", this::ingest);
+        server.createContext("/api/", this::api);
+        Thread worker = new Thread(processor, "springy-processor");
+        worker.setDaemon(true);
+        worker.start();
+        server.start();
+        log.info("springy receiver listening on " + config.bindHost() + ":" + config.port()
+                + " (queue " + config.queueCapacity() + ", max spans " + config.maxSpans() + ")");
+    }
+
+    public void stop() {
+        if (server != null) server.stop(0);
+    }
+
+    public int port() { return server.getAddress().getPort(); }
+
+    // ---------------------------------------------------------------- ingest
+
+    private void ingest(HttpExchange ex) throws IOException {
+        try (ex) {
+            if (!"POST".equals(ex.getRequestMethod())) { send(ex, 405, "text/plain", "POST only"); return; }
+            Envelope.Signal signal = switch (ex.getRequestURI().getPath()) {
+                case "/v1/traces" -> Envelope.Signal.TRACES;
+                case "/v1/metrics" -> Envelope.Signal.METRICS;
+                case "/v1/logs" -> Envelope.Signal.LOGS;
+                case "/v1/spring-metadata" -> Envelope.Signal.SPRING_METADATA;
+                default -> null;
+            };
+            if (signal == null) { send(ex, 404, "text/plain", "unknown signal"); return; }
+
+            String type = Optional.ofNullable(ex.getRequestHeaders().getFirst("Content-Type")).orElse("");
+            boolean wantJson = signal == Envelope.Signal.SPRING_METADATA;
+            if (wantJson ? !type.startsWith("application/json") : !type.startsWith("application/x-protobuf")) {
+                stats.requestsRejectedBadType.incrementAndGet();
+                send(ex, 415, "text/plain", wantJson ? "application/json required" : "application/x-protobuf required");
+                return;
+            }
+
+            byte[] body = readBounded(ex.getRequestBody(), config.maxBodyBytes());
+            if (body == null) {
+                stats.requestsRejectedTooLarge.incrementAndGet();
+                send(ex, 413, "text/plain", "body too large");
+                return;
+            }
+            capture(signal, body);
+
+            // Drop-and-count when full. We answer 200 so the agent does not retry and amplify load:
+            // losing some telemetry is acceptable, slowing the app is not.
+            if (queue.offer(new Envelope(signal, body, System.nanoTime()))) {
+                stats.requestsAccepted.incrementAndGet();
+            } else {
+                stats.requestsDroppedQueueFull.incrementAndGet();
+            }
+            byte[] empty = new byte[0]; // empty Export*ServiceResponse = full success
+            ex.getResponseHeaders().set("Content-Type", wantJson ? "application/json" : "application/x-protobuf");
+            ex.sendResponseHeaders(200, wantJson ? 2 : -1);
+            if (wantJson) ex.getResponseBody().write("{}".getBytes(StandardCharsets.UTF_8));
+        }
+    }
+
+    private static byte[] readBounded(InputStream in, int max) throws IOException {
+        byte[] data = in.readNBytes(max + 1);
+        return data.length > max ? null : data;
+    }
+
+    private void capture(Envelope.Signal signal, byte[] body) {
+        if (config.captureDir() == null) return;
+        try {
+            Path dir = Path.of(config.captureDir());
+            Files.createDirectories(dir);
+            String ext = signal == Envelope.Signal.SPRING_METADATA ? "json" : "pb";
+            Files.write(dir.resolve(String.format("%05d-%s.%s", captureSeq.incrementAndGet(),
+                    signal.name().toLowerCase(), ext)), body);
+        } catch (IOException e) {
+            log.fine("capture failed: " + e);
+        }
+    }
+
+    // ---------------------------------------------------------------- read API
+
+    private void api(HttpExchange ex) throws IOException {
+        try (ex) {
+            if (!hostAllowed(ex)) { send(ex, 403, "text/plain", "host not allowed"); return; }
+            String path = ex.getRequestURI().getPath();
+            String method = ex.getRequestMethod();
+            Map<String, String> q = query(ex.getRequestURI().getRawQuery());
+
+            if (path.equals("/api/stats") && method.equals("GET")) {
+                sendJson(ex, 200, statsJson());
+            } else if (path.equals("/api/traces") && method.equals("GET")) {
+                int limit = Math.min(Integer.parseInt(q.getOrDefault("limit", "100")), 1000);
+                List<Map<String, Object>> out = new ArrayList<>();
+                for (List<SpanRecord> t : store.recent(limit)) out.add(TraceView.summary(t));
+                sendJson(ex, 200, out);
+            } else if (path.equals("/api/traces") && method.equals("DELETE")) {
+                store.clear();
+                sendJson(ex, 200, Map.of("cleared", true));
+            } else if (path.startsWith("/api/traces/") && method.equals("GET")) {
+                List<SpanRecord> t = store.trace(path.substring("/api/traces/".length()));
+                if (t == null) send(ex, 404, "text/plain", "no such trace");
+                else sendJson(ex, 200, TraceView.detail(t));
+            } else if (path.equals("/api/spring-metadata") && method.equals("GET")) {
+                sendJson(ex, 200, processor.springMetadata);
+            } else {
+                send(ex, 404, "text/plain", "not found");
+            }
+        }
+    }
+
+    /** DNS-rebinding guard: a web page in the user's browser must not be able to read local telemetry. */
+    private boolean hostAllowed(HttpExchange ex) {
+        String host = Optional.ofNullable(ex.getRequestHeaders().getFirst("Host")).orElse("").toLowerCase();
+        int colon = host.lastIndexOf(':');
+        if (colon > 0 && !host.endsWith("]")) host = host.substring(0, colon);
+        return config.allowedHosts().contains(host);
+    }
+
+    Map<String, Object> statsJson() {
+        Runtime rt = Runtime.getRuntime();
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("requestsAccepted", stats.requestsAccepted.get());
+        m.put("requestsDroppedQueueFull", stats.requestsDroppedQueueFull.get());
+        m.put("requestsRejectedTooLarge", stats.requestsRejectedTooLarge.get());
+        m.put("requestsRejectedBadType", stats.requestsRejectedBadType.get());
+        m.put("requestsFailedParse", stats.requestsFailedParse.get());
+        m.put("queueDepth", queue.size());
+        m.put("queueCapacity", config.queueCapacity());
+        m.put("spansReceived", stats.spansReceived.get());
+        m.put("spansStored", store.spanCount());
+        m.put("spansEvicted", stats.spansEvicted.get());
+        m.put("maxSpans", config.maxSpans());
+        m.put("tracesStored", store.traceCount());
+        m.put("attributesRedacted", stats.attributesRedacted.get());
+        m.put("metricBatches", stats.metricBatches.get());
+        m.put("logBatches", stats.logBatches.get());
+        m.put("springMetadataDocs", stats.springMetadataDocs.get());
+        m.put("heapUsedBytes", rt.totalMemory() - rt.freeMemory());
+        m.put("heapMaxBytes", rt.maxMemory());
+        return m;
+    }
+
+    private static Map<String, String> query(String raw) {
+        Map<String, String> m = new HashMap<>();
+        if (raw == null) return m;
+        for (String p : raw.split("&")) {
+            int i = p.indexOf('=');
+            if (i > 0) m.put(p.substring(0, i), java.net.URLDecoder.decode(p.substring(i + 1), StandardCharsets.UTF_8));
+        }
+        return m;
+    }
+
+    private static void sendJson(HttpExchange ex, int code, Object body) throws IOException {
+        send(ex, code, "application/json", JSON.writeValueAsString(body));
+    }
+
+    private static void send(HttpExchange ex, int code, String type, String body) throws IOException {
+        byte[] b = body.getBytes(StandardCharsets.UTF_8);
+        ex.getResponseHeaders().set("Content-Type", type);
+        ex.sendResponseHeaders(code, b.length);
+        try (OutputStream os = ex.getResponseBody()) { os.write(b); }
+    }
+}
