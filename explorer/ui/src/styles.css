@@ -107,3 +107,6 @@ tr.hot { background: #fff4e6; }
 .ops td.num { width: 92px; }
 .ops tr.muted td { color: var(--muted); }
 .gap { margin: 0 0 10px; padding: 8px 12px; background: #fff5f5; border-left: 4px solid #c92a2a; }
+.rbtag { background: #862e9c; color: #fff; }
+.cat-service { background: #9c36b5; }
+:root { --c-service: #9c36b5; }

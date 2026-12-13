@@ -77,3 +77,16 @@ describe("honesty about gaps", () => {
     expect(e.rollbackUnknown).toBe(false);
   });
 });
+
+describe("transactions", () => {
+  it("marks writes under a rolled-back transaction", () => {
+    const rows = flatten(buildTree([
+      span("root", null, 0, 20, { kind: "SERVER", attributes: { "http.response.status_code": 409 } }),
+      span("tx", "root", 1, 19, { attributes: { "springy.kind": "transaction" } }),
+      span("ins", "tx", 2, 3, { kind: "CLIENT", attributes: { "db.system": "postgresql", "db.statement": "insert into t values (?)" } }),
+      span("rb", "tx", 17, 18, { name: "Transaction rollback", attributes: { "springy.kind": "transaction" } } as Partial<Span>),
+    ]));
+    expect(rows.find((r) => r.span.spanId === "ins")?.rolledBack).toBe(true);
+    expect(rows.find((r) => r.span.spanId === "tx")?.category).toBe("transaction");
+  });
+});

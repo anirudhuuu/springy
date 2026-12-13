@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
-# Gate 5: App B framework-ish behaviour with the STOCK agent (no custom Spring probes).
+# Gate 5: App B framework behaviour (stock agent + our Spring extension).
 #  a) unauthenticated request -> recorded as a failed (401) request
 #  b) order -> downstream HTTP span, linked to inventory's own server span (one trace, two apps)
 #  c) Redis: miss = GET, SQL, SET; hit = GET only
 #  d) @Async audit write stays in the same trace
-#  e) rollback: reported honestly. Known gap if no rollback span exists (no invented spans).
+#  e) rollback: a 'Transaction rollback' span under the @Transactional boundary (extension)
+#  f) service layer: @Service method spans (extension)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 SHOP=${SHOP:-http://127.0.0.1:8090}
@@ -83,12 +84,17 @@ if failed:
     err = [s for s in spans if s["statusCode"] == "ERROR"]
     print(f"  e) failed order: {len(err)} error spans, INSERT shown: {bool(ins)}, rows before/after: {before}/{after} (rolled back: {before == after})")
     if before != after: fails.append("e) order row was not rolled back (app bug)")
-    if rb: print("  e) rollback span present")
-    else: gaps.append("e) no rollback span: the timeline shows the INSERT but not that it was undone")
+    boundary = [s for s in spans if s["name"].startswith("@Transactional OrderService.place")]
+    if rb and boundary and rb[0]["parentSpanId"] == boundary[0]["spanId"]:
+        print("  e) 'Transaction rollback' span under '@Transactional OrderService.place'")
+    else: fails.append("e) no rollback span under the transaction boundary")
+    if any(s["name"] == "OrderService.place" and s["attributes"].get("springy.kind") == "service" for s in spans):
+        print("  f) service span OrderService.place present")
+    else: fails.append("f) no @Service span")
 else: fails.append("e) no 409 order")
 
 for g_ in gaps: print("  KNOWN GAP:", g_)
 if fails:
     print("FAIL: Gate 5"); [print("  -", f) for f in fails]; sys.exit(1)
-print("PASS: Gate 5 (stock agent)" + (f", {len(gaps)} known gap(s) logged" if gaps else ""))
+print("PASS: Gate 5" + (f", {len(gaps)} known gap(s) logged" if gaps else ""))
 PY

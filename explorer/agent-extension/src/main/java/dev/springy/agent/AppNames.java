@@ -25,6 +25,17 @@ public final class AppNames {
         return kebab.isEmpty() ? null : kebab;
     }
 
+    /** Strip CGLIB suffixes: "a.b.OrderService$$SpringCGLIB$$0" → "a.b.OrderService". */
+    public static String userClass(String name) {
+        int i = name.indexOf("$$");
+        return i > 0 ? name.substring(0, i) : name;
+    }
+
+    public static String simpleName(String qualified) {
+        String u = userClass(qualified);
+        return u.substring(u.lastIndexOf('.') + 1);
+    }
+
     public static String fallback() {
         String n = fromLaunchCommand(System.getProperty("sun.java.command"));
         return n != null ? n : "spring-app";

@@ -1,1 +1,2 @@
 dev.springy.agent.SpringContextInstrumentationModule
+dev.springy.agent.SpringSpansInstrumentationModule

@@ -29,6 +29,7 @@ export type Category =
   | "controller"
   | "repository"
   | "orm"
+  | "service"
   | "transaction"
   | "database"
   | "db-connection"
@@ -39,6 +40,7 @@ export type Category =
 export const CATEGORY_LABEL: Record<Category, string> = {
   "http-server": "HTTP request",
   controller: "Controller",
+  service: "Service",
   repository: "Repository",
   orm: "Hibernate",
   transaction: "Transaction",
@@ -60,12 +62,15 @@ export interface Node {
   label: string;
   detail: string | null; // e.g. the SQL text
   error: boolean;
+  rolledBack: boolean; // a DB write inside a transaction we saw roll back
 }
 
 const ms = (nanos: number) => nanos / 1e6;
 
 export function categorize(s: Span): Category {
   const a = s.attributes;
+  if (a["springy.kind"] === "service") return "service";
+  if (a["springy.kind"] === "transaction") return "transaction";
   const db = a["db.system"] ?? a["db.system.name"];
   const sql = (a["db.query.text"] ?? a["db.statement"]) as string | undefined;
   if (db) return sql && sql.trim() ? "database" : "db-connection";
@@ -132,6 +137,7 @@ export function buildTree(spans: Span[]): Node[] {
       label: label(s, category),
       detail: sql && sql.trim() ? sql : null,
       error: s.statusCode === "ERROR",
+      rolledBack: false,
     });
   }
   const roots: Node[] = [];
@@ -157,7 +163,27 @@ export function buildTree(spans: Span[]): Node[] {
   };
   roots.sort((a, b) => (a.span.kind === "SERVER" ? -1 : 0) - (b.span.kind === "SERVER" ? -1 : 0) || byStart(a, b));
   roots.forEach((r) => visit(r, 0));
+  markRolledBack(roots);
   return roots;
+}
+
+const isWrite = (n: Node) => n.category === "database" && /^\s*(insert|update|delete|merge)\b/i.test(n.detail ?? "");
+
+/** A "Transaction rollback" span's parent is the transaction boundary: every write under it was undone. */
+function markRolledBack(roots: Node[]) {
+  const walk = (n: Node, f: (n: Node) => void) => {
+    f(n);
+    n.children.forEach((c) => walk(c, f));
+  };
+  roots.forEach((r) =>
+    walk(r, (n) => {
+      if (n.children.some((c) => c.span.name === "Transaction rollback")) {
+        walk(n, (d) => {
+          if (isWrite(d)) d.rolledBack = true;
+        });
+      }
+    }),
+  );
 }
 
 /** Depth-first rows for the waterfall. */
@@ -216,8 +242,7 @@ export function explain(spans: Span[]): Explanation {
       : `No single step dominates this ${fmt(totalMs)} ms request; the largest is ${what} (${pct}%).`;
   const failed =
     root.error || Number(root.span.attributes["http.response.status_code"] ?? 0) >= 400 || inRequest.some((n) => n.error);
-  const wrote = inRequest.some((n) => n.category === "database" && /^\s*(insert|update|delete|merge)\b/i.test(n.detail ?? ""));
   const sawTxEnd = inRequest.some((n) => /rollback/i.test(n.span.name));
-  const rollbackUnknown = failed && wrote && !sawTxEnd;
+  const rollbackUnknown = failed && inRequest.some(isWrite) && !sawTxEnd;
   return { rollbackUnknown, totalMs, hotspot, hotspotShare, byCategory, sentence };
 }

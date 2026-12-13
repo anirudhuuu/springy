@@ -11,7 +11,7 @@ Each gate is a script you can run. Run them from `apps/simple-catalog` with the 
 | 3 | The UI explains a slow request | `scripts/gate3.sh` plus the human test below | ✅ automated · ⏳ human test |
 | 3.5 | Onboarding on an app we didn't write; startup cost; compared with Jaeger | `tools/onboard-petclinic.sh`, `tools/startup-overhead.sh` | ✅ onboarding · ⚠️ startup cost · ⏳ human comparison |
 | 4 | The graph comes from observed traffic; things never called are absent, not red | `scripts/gate4.sh` | ✅ pass |
-| 5 | App B with the stock agent: 401, downstream HTTP, Redis, async, rollback | `apps/medium-shop/scripts/gate5.sh` | ✅ pass · 1 known gap (rollback) |
+| 5 | App B: 401, downstream HTTP, Redis, async, rollback, service layer | `apps/medium-shop/scripts/gate5.sh` | ✅ pass (rollback and service gaps closed by the extension) |
 | 6–8 | App C scenarios, overhead, privacy | not yet | ⏳ |
 
 ## Gate 3: human test
@@ -101,3 +101,19 @@ Following the plan, we did not invent spans. Instead the UI now:
 ![Architecture with App A and App B](gates/gate5-architecture.png)
 
 **This is the first real hole the stock agent can't fill.** It justifies the plan's first custom Spring instrumentation: transaction boundaries (begin, commit and rollback through `PlatformTransactionManager`), and possibly `@Service` method spans. Both fit the existing agent extension.
+
+## Gate 5b: closing the gaps with our own Spring instrumentation (2026-12-14)
+
+Gate 5 found the first holes the stock agent can't fill, so this is the plan's first custom Spring instrumentation. It all lives in `explorer/agent-extension`, with no change to the app:
+
+- **`@Transactional` boundaries** (`TransactionInterceptor.invoke`): one span per user-code transaction. Spring-internal boundaries such as `SimpleJpaRepository` are skipped. Joined transactions are labelled "(joins outer)".
+- **Commit and rollback** (`AbstractPlatformTransactionManager.processCommit/processRollback`): physical transactions only. A joined transaction that fails shows "marked rollback-only".
+- **`@Service` methods**: public methods on `@Service` classes. Turn off with `SPRINGY_SERVICE_SPANS=false`.
+- The agent skips `org.springframework.transaction.*` by default, so the extension allows exactly those two classes back in (`IgnoredTypesConfigurer`).
+- **UI:** database writes inside a rolled-back transaction are tagged **↺ rolled back**. The "rollback unknown" note now appears only when no rollback span was seen.
+
+![Transactions and rollback](gates/gate5b-transactions.png)
+
+Startup cost on App A with the bigger extension: +2.9 s over no agent, the same as before. App A Gates 1, 1.5, 3 and 4 still pass.
+
+Still open: Spring Security filter-chain detail (why a 401 happened). It's the next candidate if user tests ask for it.

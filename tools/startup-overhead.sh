@@ -5,7 +5,7 @@ set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 N=${N:-5}
 IMAGE=simple-catalog-app
-NET=simple-catalog_default
+NET=${NET:-simple-catalog_default}
 AGENT="$ROOT/explorer/agent-notes/lib/opentelemetry-javaagent.jar"
 EXT="$ROOT/explorer/agent-extension/target/springy-agent-extension.jar"
 # Instrumentations the explorer uses today; everything else off.

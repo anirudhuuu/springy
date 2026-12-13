@@ -79,6 +79,7 @@ function Row(props: { n: Node; scale: number; hot: boolean; open: boolean; onTog
           <span className={`tag cat-${n.category}`}>{CATEGORY_LABEL[n.category]}</span> {n.label}
           {props.hot && <span className="hotlabel"> ◀ slowest step</span>}
           {n.error && <span className="tag errtag">error</span>}
+          {n.rolledBack && <span className="tag rbtag" title="This write was inside a transaction that rolled back">↺ rolled back</span>}
           {n.detail && <div className="sql">{n.detail}</div>}
         </td>
         <td className="track">
