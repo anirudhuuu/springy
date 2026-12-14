@@ -49,7 +49,7 @@ export function Spring({ spring }: SpringProps) {
   const infraBeans = selectedApp.beans.filter((b) => b.kind === "infrastructure").length;
 
   return (
-    <div className="spring-view">
+    <div data-tour="spring" className="spring-view">
       <div className="spring-header">
         <div className="app-selector">
           {apps.length > 1 && (

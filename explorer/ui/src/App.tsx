@@ -21,6 +21,7 @@ const VIEWS: { id: View; label: string }[] = [
 
 // The graph library and the API client are large; they load the first time their view opens.
 import { isAppMapping } from "./endpoints.ts";
+import { DemoTour } from "./DemoTour.tsx";
 
 const Architecture = lazy(() => import("./Architecture.tsx").then((m) => ({ default: m.Architecture })));
 const Spring = lazy(() => import("./Spring.tsx").then((m) => ({ default: m.Spring })));
@@ -53,6 +54,7 @@ export function App() {
   const [stats, setStats] = useState<ReceiverStats | null>(null);
   const [spring, setSpring] = useState<Record<string, SpringContext[]>>({});
   const [offline, setOffline] = useState(false);
+  const [tourRun, setTourRun] = useState(false);
   const [view, setViewState] = useState<View>(() => {
     const h = new URLSearchParams(location.hash.slice(1));
     const v = h.get("view");
@@ -66,6 +68,10 @@ export function App() {
   // The API client keeps its request, response and history while you look at a trace and come back.
   const [apiOpened, setApiOpened] = useState(view === "api");
   useEffect(() => { if (view === "api") setApiOpened(true); }, [view]);
+  // The demo starts its tour once, on the first visit; the banner button replays it.
+  useEffect(() => {
+    if (stats?.demo && !localStorage.getItem("springy.tourSeen")) setTourRun(true);
+  }, [stats?.demo]);
   const openTrace = (id: string) => {
     setSelected(id);
     setViewState("requests");
@@ -135,11 +141,17 @@ export function App() {
   return (
     <div className="flex h-screen flex-col bg-background text-foreground">
       <UiSounds />
-      <header className="flex min-h-12 shrink-0 flex-wrap items-center gap-x-4 gap-y-2 border-b bg-card px-3 py-2 md:h-12 md:flex-nowrap md:px-4 md:py-0">
-        <div className="flex items-center gap-2">
+      <header data-tour="header" className="flex min-h-12 shrink-0 flex-wrap items-center gap-x-4 gap-y-2 border-b bg-card px-3 py-2 md:h-12 md:flex-nowrap md:px-4 md:py-0">
+        <button
+          type="button"
+          title="Back to the start"
+          aria-label="Springy home"
+          className="flex items-center gap-2 rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          onClick={() => { setSelected(null); setView("architecture"); }}
+        >
           <span aria-hidden className="size-2.5 bg-primary" />
           <strong className="font-heading text-sm font-extrabold tracking-[0.2em] uppercase">Springy</strong>
-        </div>
+        </button>
         <div className="max-w-full overflow-x-auto">
         <Tabs value={view} onValueChange={(v) => setView(v as View)}>
           <TabsList variant="line" aria-label="Views">
@@ -158,7 +170,7 @@ export function App() {
           </Chip>
         ))}
         {apps.length > 1 && <Chip>+{apps.length - 1} more</Chip>}
-        {apps.length === 0 && <span className="text-xs text-muted-foreground">No Spring app connected yet</span>}
+        {apps.length === 0 && <span className="text-xs text-muted-foreground">No app yet. Start yours with <code className="font-mono">springy run</code> (see the README).</span>}
         <span className="flex-1" />
         {offline && <span className="text-xs font-semibold text-destructive">Receiver unreachable</span>}
         {stats && stats.requestsDroppedQueueFull > 0 && (
@@ -175,12 +187,20 @@ export function App() {
         <ThemeToggle />
       </header>
       {stats?.demo && (
+        <DemoTour
+          run={tourRun}
+          onClose={() => { setTourRun(false); localStorage.setItem("springy.tourSeen", "1"); }}
+          goTo={(v) => setView(v)}
+          selectTrace={(match) => { const t = traces.find(match); if (t) setSelected(t.traceId); }}
+          traces={traces}
+        />
+      )}
+      {stats?.demo && (
         <p className="border-b bg-card px-4 py-2 text-xs text-muted-foreground">
-          A recorded session from Springy's example app, published as it was. Nothing here is live: the API Client,
-          clearing and new recordings are off.{" "}
-          <a className="underline underline-offset-2 hover:text-foreground" href="https://github.com/anirudhuuu/springy/blob/main/docs/WALKTHROUGH.md">
-            Read the walkthrough
-          </a>
+          This is a recording of Springy's example app, not a live system. You can look around, but you cannot send requests or change anything.{" "}
+          <Button variant="link" size="xs" className="h-auto p-0 align-baseline" onClick={() => setTourRun(true)}>
+            Take the tour
+          </Button>
         </p>
       )}
       <Suspense fallback={<div className="flex-1" />}>
@@ -195,7 +215,7 @@ export function App() {
       {view === "requests" && (
       <main className="grid min-h-0 flex-1 grid-cols-1 overflow-y-auto md:grid-cols-[minmax(420px,36%)_1fr] md:overflow-hidden">
         <RequestList traces={traces} selected={selected} onSelect={setSelected} />
-        <section className="min-w-0 overflow-auto px-5 py-4">
+        <section data-tour="request-detail" className="min-w-0 overflow-auto px-5 py-4">
           {detail && compareId && baseline ? (
             <Compare baseline={baseline} current={detail} onClose={() => setCompare(null)} onOpenBaseline={() => setSelected(compareId)} />
           ) : detail ? (
@@ -223,7 +243,7 @@ export function App() {
           ) : (
             <div className="mx-auto mt-24 max-w-sm text-center text-muted-foreground">
               <p className="text-sm text-foreground">
-                {traces.length === 0 ? "Waiting for requests." : "Select a request to see where its time went."}
+                {traces.length === 0 ? "No requests yet. Use your app in a browser or with curl, and they will appear here." : "Pick a request on the left to see where its time went."}
               </p>
               {traces.length === 0 && (
                 <>

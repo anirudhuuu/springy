@@ -1,8 +1,10 @@
 # Springy
 
-**See what your Spring Boot app is really doing, without changing its code.**
+**See what your Spring Boot app is doing, in a browser, with no code changes.**
 
-Run your app with Springy attached, click around, and open a web page that shows every request: the SQL it ran, the transaction it used, the security filters it passed through, and a plain-English reason when it was slow.
+Springy shows every request your app handles: which database queries it ran, which transaction it used, which security rule let it through or blocked it, and why a request was slow. It runs on your own computer and nothing is sent anywhere.
+
+**Try it in two minutes:** [open the live demo](https://springy-demo.vercel.app). It is a recording of a small example app, so you can click around without installing anything. Then follow [Try it first](#try-it-first) to run the same example yourself.
 
 ![Architecture: your app, its callers and its database, drawn from real traffic](docs/architecture.png)
 

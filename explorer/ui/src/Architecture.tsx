@@ -138,7 +138,7 @@ export function Architecture(props: { spring: Record<string, SpringContext[]>; d
           </span>
         </div>
         {placed && placed.nodes.length > 0 ? (
-          <div className="min-h-0 flex-1 overflow-hidden rounded-none border bg-card" role="img" aria-label="Observed architecture">
+          <div data-tour="graph" className="min-h-0 flex-1 overflow-hidden rounded-none border bg-card" role="img" aria-label="Observed architecture">
             <ReactFlow
               nodes={flowNodes}
               edges={flowEdges}
@@ -159,17 +159,17 @@ export function Architecture(props: { spring: Record<string, SpringContext[]>; d
           </div>
         ) : (
           <div className="flex flex-1 items-center justify-center text-muted-foreground">
-            Nothing observed yet in this time range. Send a request to your app.
+            No traffic in this time range yet. Use your app (a browser, curl or a test) and the boxes will appear here.
           </div>
         )}
       </div>
-      <aside className="h-[55vh] w-full shrink-0 overflow-auto border-t bg-card px-4 py-3 md:h-auto md:w-[380px] md:border-t-0 md:border-l">
+      <aside data-tour="inspector" className="h-[55vh] w-full shrink-0 overflow-auto border-t bg-card px-4 py-3 md:h-auto md:w-[380px] md:border-t-0 md:border-l">
         {sel ? (
           <Inspector n={sel} graph={graph!} spring={props.spring} />
         ) : (
           <div className="flex h-full flex-col items-center justify-center gap-1 text-center text-muted-foreground">
             <p className="text-sm font-medium text-foreground">Nothing selected</p>
-            <p className="max-w-[16rem] text-xs leading-relaxed">Click a box or an arrow to see its endpoints, the calls it makes and the beans behind it.</p>
+            <p className="max-w-[16rem] text-xs leading-relaxed">Click a box to see its endpoints and what it talks to. Click an arrow to see how fast those calls were.</p>
           </div>
         )}
       </aside>
