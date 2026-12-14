@@ -31,7 +31,28 @@ public final class TraceView {
         m.put("startNanos", r.startNanos());
         m.put("durationMillis", r.durationMillis());
         m.put("spanCount", spans.size());
+        addSqlStats(m, spans);
         return m;
+    }
+
+    /** SQL count, time in the database, and the most-repeated identical SELECT (a hint of N+1). */
+    private static void addSqlStats(Map<String, Object> m, List<SpanRecord> spans) {
+        int count = 0;
+        double millis = 0;
+        Map<String, Integer> selects = new HashMap<>();
+        int maxSelect = 0;
+        for (SpanRecord s : spans) {
+            Object system = s.attributes().getOrDefault("db.system", s.attributes().get("db.system.name"));
+            Object sql = s.attributes().getOrDefault("db.query.text", s.attributes().get("db.statement"));
+            if (system == null || "redis".equals(String.valueOf(system)) || !(sql instanceof String q) || q.isBlank()) continue;
+            count++;
+            millis += s.durationMillis();
+            String norm = q.trim().replaceAll("\\s+", " ");
+            if (norm.regionMatches(true, 0, "select", 0, 6)) maxSelect = Math.max(maxSelect, selects.merge(norm, 1, Integer::sum));
+        }
+        m.put("sqlCount", count);
+        m.put("dbMillis", millis);
+        m.put("maxRepeatedSelect", maxSelect);
     }
 
     static Map<String, Object> detail(List<SpanRecord> spans) { return detail(spans, null); }

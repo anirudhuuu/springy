@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { buildTree, CATEGORY_LABEL, explain, flatten, type Node, type TraceDetail } from "./analyze.ts";
+import { buildTree, CATEGORY_LABEL, explain, flatten, N_PLUS_ONE_MIN, type Node, type TraceDetail } from "./analyze.ts";
 
 const f = (x: number) => (x >= 100 ? x.toFixed(0) : x >= 10 ? x.toFixed(1) : x.toFixed(2));
 
@@ -27,12 +27,35 @@ export function Waterfall({ trace }: { trace: TraceDetail }) {
           <strong>{e.gc.message}</strong>
         </p>
       )}
+      {e.sql.count > 0 && (
+        <p className="sqlstats" aria-label="SQL summary">
+          <strong>{e.sql.count}</strong> SQL {e.sql.count === 1 ? "query" : "queries"} ·{" "}
+          <strong>{f(e.sql.totalMs)} ms</strong> in the database
+          {e.totalMs > 0 && ` (${Math.min(100, Math.round((e.sql.totalMs / e.totalMs) * 100))}% of this request)`}
+        </p>
+      )}
       {e.findings.map((x) => (
         <p key={x.sql} className="finding" role="note">
           <strong>{x.message}</strong>
           <span className="sql">{x.sql}</span>
         </p>
       ))}
+      {e.findings.length > 0 && (
+        <table className="qfreq" aria-label="Query frequency">
+          <thead>
+            <tr><th>Query</th><th className="num">Times</th><th className="num">Total</th></tr>
+          </thead>
+          <tbody>
+            {e.sql.groups.slice(0, 6).map((g) => (
+              <tr key={g.sql} className={g.count >= N_PLUS_ONE_MIN ? "hot" : ""}>
+                <td className="sql">{g.sql}</td>
+                <td className="num">{g.count}×</td>
+                <td className="num">{f(g.totalMs)} ms</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
       {e.rollbackUnknown && (
         <p className="gap" role="note">
           This request failed after writing to the database. Whether those writes were rolled back is not recorded

@@ -100,6 +100,32 @@ describe("N+1 detection", () => {
     expect(e.findings).toHaveLength(1);
     expect(e.findings[0].count).toBe(12);
   });
+  it("words a repeated read as a possible N+1, not a certainty", () => {
+    const sql = { kind: "CLIENT", attributes: { "db.system": "postgresql", "db.statement": "select * from order_lines where order_id=?" } };
+    const spans = [span("root", null, 0, 100, { kind: "SERVER" })];
+    for (let i = 0; i < 6; i++) spans.push(span(`q${i}`, "root", i * 5, i * 5 + 2, sql));
+    const f = explain(spans).findings[0];
+    expect(f.write).toBe(false);
+    expect(f.message).toMatch(/^Possible N\+1/);
+  });
+  it("calls repeated writes a batching opportunity, not N+1", () => {
+    const sql = { kind: "CLIENT", attributes: { "db.system": "postgresql", "db.statement": "insert into audit(msg) values (?)" } };
+    const spans = [span("root", null, 0, 100, { kind: "SERVER" })];
+    for (let i = 0; i < 8; i++) spans.push(span(`w${i}`, "root", i * 5, i * 5 + 2, sql));
+    const f = explain(spans).findings[0];
+    expect(f.write).toBe(true);
+    expect(f.message).not.toMatch(/N\+1/);
+    expect(f.message).toMatch(/batching/);
+  });
+  it("summarizes every query by frequency", () => {
+    const q = (statement: string) => ({ kind: "CLIENT", attributes: { "db.system": "postgresql", "db.statement": statement } });
+    const spans = [span("root", null, 0, 200, { kind: "SERVER" }), span("o", "root", 1, 11, q("select * from orders"))];
+    for (let i = 0; i < 50; i++) spans.push(span(`i${i}`, "root", 12 + i, 13 + i, q("select * from order_items where order_id = ?")));
+    const e = explain(spans);
+    expect(e.sql.count).toBe(51);
+    expect(e.sql.groups.map((g) => g.count)).toEqual([50, 1]);
+    expect(e.sql.totalMs).toBeCloseTo(60, 0);
+  });
   it("does not flag a few repeats", () => {
     const sql = { kind: "CLIENT", attributes: { "db.system": "postgresql", "db.statement": "select 1" } };
     expect(explain([span("root", null, 0, 10, { kind: "SERVER" }), span("a", "root", 1, 2, sql), span("b", "root", 3, 4, sql)]).findings).toHaveLength(0);

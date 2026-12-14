@@ -187,3 +187,9 @@ tr.hot { background: #fff4e6; }
 .bnode.dim { opacity: .25; }
 .bedge { fill: none; stroke: #8a94a6; stroke-width: 1.4; }
 .bedge.dim { opacity: .12; }
+
+/* SQL summary and query frequency */
+.sqlstats { margin: 0 0 8px; color: #343a40; }
+.qfreq { margin: 0 0 12px; background: #fff; border: 1px solid var(--line); table-layout: fixed; }
+.qfreq td.sql { margin: 0; word-break: break-all; }
+.qfreq th.num, .qfreq td.num { width: 84px; }

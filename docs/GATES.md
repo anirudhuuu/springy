@@ -130,7 +130,7 @@ App C: `api-gateway → order-service → payment-service`, Postgres (pool 10), 
 | PRD scenario | Result | What the explorer says |
 | --- | --- | --- |
 | Slow API | ✅ | "Most of this 459 ms request was spent in controller code: PaymentController.authorize spent 404 ms in its own work (88%)", found two apps downstream of the gateway |
-| N+1 | ✅ | "N+1 pattern: the same query ran 55 times in this request", with the SQL. Same-query rows are tagged ×N. |
+| N+1 | ✅ | "Possible N+1: the same query ran 55 times in this request", with the SQL, a query frequency table, a "N SQL queries, X ms in the database" line, and a "possible N+1" tag in the request list. Repeated writes are worded as a batching hint instead. Same-query rows are tagged ×N. |
 | Pool exhausted | ✅ | The DB edge and app show the pool **saturated: peak 10/10, 20 waiting**, with a chart. Failed requests lead with the root cause: "Failed (500) in @Transactional OrderService.report: SQLTransientConnectionException: HikariPool-1 - Connection is not available, request timed out after 2000ms" |
 | 401 | ✅ | Recorded as a failed request at the gateway |
 | Downed payment-service | ✅ | Failed client span (`ConnectException`); edge `order-service → payment-service` has errors |

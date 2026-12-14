@@ -12,6 +12,10 @@ export interface TraceSummary {
   startNanos: number;
   durationMillis: number;
   spanCount: number;
+  sqlCount?: number;
+  dbMillis?: number;
+  /** Most times one identical SELECT ran in this request. */
+  maxRepeatedSelect?: number;
 }
 
 export interface ReceiverStats {

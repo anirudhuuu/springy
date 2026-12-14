@@ -33,14 +33,16 @@
   - ✅ Open with `#view=spring`
   - **Status:** ✅ Verified on simple-catalog: itemController → itemService (cglib proxy) → itemRepository → JPA beans
 
-- [ ] **3. N+1 query detection**
+- [x] **3. N+1 query detection** (basic detection already existed from Gate 6; this task made it complete)
   - Detect when same SQL runs multiple times in one request
   - Show in request waterfall: "Possible N+1: SELECT * FROM items ran 47 times"
   - Include query frequency table (which query, how many times)
   - Frame as "potential finding, investigate lazy loading"
+  - ✅ Already existed: 5+ identical SQL statements in one request flagged in the request view
+  - ✅ Added: "N SQL queries · X ms in the database" line, query frequency table, "possible N+1" tag in the request list (receiver now sends sqlCount, dbMillis, maxRepeatedSelect)
+  - ✅ Added: wording is a possible finding, not a diagnosis; repeated INSERT/UPDATE/DELETE get a batching hint, not "N+1"
   - **Why:** Most common real Spring bug
-  - **Est. effort:** 1 day
-  - **Status:** Not started
+  - **Status:** ✅ Verified on App C (15 lazy order_lines queries); Gate 6 still passes
 
 ---
 

@@ -228,32 +228,49 @@ export interface Finding {
   sql: string;
   count: number;
   totalMs: number;
+  /** The repeated statement is an INSERT/UPDATE/DELETE, not a read. */
+  write: boolean;
+}
+
+export interface QueryGroup { sql: string; count: number; totalMs: number; write: boolean }
+export interface SqlStats { count: number; totalMs: number; groups: QueryGroup[] }
+
+const normSql = (n: Node) => (n.detail ?? "").replace(/\s+/g, " ").trim();
+
+/** Every SQL statement in the request, grouped by identical text (values are already parameterized). */
+export function sqlStats(nodes: Node[]): SqlStats {
+  const groups = new Map<string, QueryGroup>();
+  let count = 0, totalMs = 0;
+  for (const n of nodes) {
+    if (n.category !== "database" || !n.detail) continue;
+    count++;
+    totalMs += n.durationMs;
+    const key = normSql(n);
+    const g = groups.get(key) ?? { sql: key, count: 0, totalMs: 0, write: isWrite(n) };
+    g.count++;
+    g.totalMs += n.durationMs;
+    groups.set(key, g);
+  }
+  return { count, totalMs, groups: [...groups.values()].sort((a, b) => b.count - a.count || b.totalMs - a.totalMs) };
 }
 
 /** Same SQL shape run this many times in one request counts as an N+1 pattern. */
 export const N_PLUS_ONE_MIN = 5;
 
-/** Repeated identical (parameterized) SQL in one request: the classic N+1. */
+/** Repeated identical (parameterized) SQL in one request. Reads are a possible N+1; writes suggest batching. */
 export function findRepeatedQueries(nodes: Node[]): Finding[] {
-  const groups = new Map<string, Node[]>();
-  for (const n of nodes) {
-    if (n.category !== "database" || !n.detail) continue;
-    const key = n.detail.replace(/\s+/g, " ").trim();
-    groups.set(key, [...(groups.get(key) ?? []), n]);
-  }
-  return [...groups.entries()]
-    .filter(([, ns]) => ns.length >= N_PLUS_ONE_MIN)
-    .map(([sql, ns]) => {
-      const totalMs = ns.reduce((t, n) => t + n.durationMs, 0);
-      return {
-        kind: "n-plus-one" as const,
-        sql,
-        count: ns.length,
-        totalMs,
-        message: `N+1 pattern: the same query ran ${ns.length} times in this request (${fmt(totalMs)} ms total). Consider a join fetch or batch loading.`,
-      };
-    })
-    .sort((a, b) => b.count - a.count);
+  return sqlStats(nodes)
+    .groups.filter((g) => g.count >= N_PLUS_ONE_MIN)
+    .map((g) => ({
+      kind: "n-plus-one" as const,
+      sql: g.sql,
+      count: g.count,
+      totalMs: g.totalMs,
+      write: g.write,
+      message: g.write
+        ? `The same write ran ${g.count} times in this request (${fmt(g.totalMs)} ms total). If these are rows in a loop, batching them can cut the round trips.`
+        : `Possible N+1: the same query ran ${g.count} times in this request (${fmt(g.totalMs)} ms total). If it loads related rows one at a time (for example lazy-loaded relationships), a join fetch or batch loading can replace it with one query.`,
+    }));
 }
 
 export interface Failure {
@@ -291,6 +308,7 @@ export function findFailure(rows: Node[]): Failure | null {
 export interface Explanation {
   failure: Failure | null;
   findings: Finding[];
+  sql: SqlStats;
   /** Set when the request failed after writing to the database: we cannot see whether it was rolled back. */
   rollbackUnknown: boolean;
   totalMs: number;
@@ -327,7 +345,7 @@ export function gcImpact(pauses: GcPause[], rootService: string, startNs: number
 export function explain(spans: Span[], gcPauses: GcPause[] = []): Explanation {
   const roots = buildTree(spans);
   const rows = flatten(roots);
-  if (rows.length === 0) return { failure: null, findings: [], rollbackUnknown: false, totalMs: 0, hotspot: null, hotspotShare: 0, byCategory: [], sentence: "No spans.", gc: null };
+  if (rows.length === 0) return { failure: null, findings: [], sql: { count: 0, totalMs: 0, groups: [] }, rollbackUnknown: false, totalMs: 0, hotspot: null, hotspotShare: 0, byCategory: [], sentence: "No spans.", gc: null };
   const root = roots[0];
   const totalMs = root.durationMs;
   // Only spans inside the main request count toward its time.
@@ -366,5 +384,5 @@ export function explain(spans: Span[], gcPauses: GcPause[] = []): Explanation {
     : "";
   const gc = gcImpact(gcPauses, root.span.serviceName, root.span.startNanos, root.span.endNanos, totalMs);
   const body = gc && gc.share >= GC_LEAD_SHARE ? `${gc.message} Apart from that: ${sentence}` : sentence;
-  return { sentence: lead + body, failure, findings, rollbackUnknown, totalMs, hotspot, hotspotShare, byCategory, gc };
+  return { sentence: lead + body, failure, findings, sql: sqlStats(inRequest), rollbackUnknown, totalMs, hotspot, hotspotShare, byCategory, gc };
 }
