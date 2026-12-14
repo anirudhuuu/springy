@@ -1,1 +1,18 @@
+# Build and runtime artifacts
+target/
+dist/
+node_modules/
+*.jar
+*.class
+
+# IDE and local config
+.claude/
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+.DS_Store
+
+# External resources
 external/
