@@ -17,6 +17,7 @@ Each gate is a script you can run. Run them from `apps/simple-catalog` with the 
 | 8 | Privacy: no secrets stored, loopback only, retention, delete-all | `scripts/gate8.sh` | ✅ pass (found and fixed a real leak) |
 | 9 | A request slowed by GC is explained as GC | `apps/large-orders/scripts/gate9.sh` | ✅ pass |
 | 10 | Recordings survive a receiver crash (opt-in) | `scripts/gate10.sh` | ✅ pass |
+| 11 | Request comparison: a fast and a slow call to the same endpoint | `apps/simple-catalog/scripts/gate11.sh` | ✅ pass |
 | — | Runs without Docker: explorer and app from a local JDK | `explorer/bin/springy` | ✅ App A on JDK 26: traces, metadata, GC, UI |
 
 ## Gate 3: human test
@@ -288,3 +289,23 @@ cross-service traces stay whole), and our own metadata/GC uploads are no longer 
 Reading: under load the target is met. One request at a time, the median is unchanged and the mean rises 1.3 ms,
 but p95 rises 5 ms on a 2 ms endpoint, so "under 5%" fails as a percentage. At 350 requests/s only 50/s are traced;
 those traced requests make up the tail. A traced request costs roughly 3–5 ms more than an untraced one.
+
+## Gate 11: request comparison (2026-12-14)
+
+In the Requests view, a selected request has a **Compare with** menu (other requests to the same endpoint, plus a one-click "fastest" shortcut). The comparison is a shareable link (`#trace=…&compare=…`).
+
+How it works (all in the UI, from the two traces; no receiver change):
+- Steps are matched between the two requests by what they are: the same SQL text, the same downstream call (ids in paths ignored, so `/orders/17` and `/orders/18` match), the same controller, service or transaction method.
+- Time is compared by each step's **own** (self) time, so the step differences add up to the difference in total duration, with no double counting of nested spans. A test checks that sum.
+- The sentence names the step that explains the difference. If one query ran many more times (5 or more), it leads with that instead of timing noise.
+- Other differences are listed separately: status, transaction outcome, who rejected the request in Spring Security, GC pauses, SQL count (with a pointer to a possible N+1). Different endpoints get a warning rather than a confident answer.
+
+| Case | What the UI says |
+| --- | --- |
+| App A `slow-count` at 0.05 s vs 0.45 s | "This request was 402 ms slower than the baseline (64.4 → 467 ms, +625%). Biggest difference (99% of it): database: SELECT count(*) FROM items, pg_sleep(?) took 53.9 → 454 ms." Swapped: "402 ms faster". |
+| App C order list with 1 order vs 16 orders | "What changed in structure: select … from order_lines … ran 16× instead of 1×", plus "SQL statements: 17 in this request, 2 in the baseline (see the possible N+1)". Total time was about the same: the cost is in the query count, not the duration. |
+
+![Slow vs fast](gates/gate11-compare.png)
+![N+1 comparison](gates/gate11-compare-n-plus-one.png)
+
+Limits: the baseline is chosen by hand (or "fastest"). It does not compare across restarts unless recordings are enabled, and it does not yet compare more than two requests or show a diff of exception details.

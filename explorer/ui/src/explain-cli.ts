@@ -4,6 +4,24 @@ import { explain, flatten, buildTree, CATEGORY_LABEL, type TraceDetail } from ".
 const base = process.env.RECEIVER ?? "http://127.0.0.1:47318";
 const [id = "latest", route] = process.argv.slice(2);
 
+// node src/explain-cli.ts compare <baselineTraceId> <thisTraceId>
+if (id === "compare") {
+  const [, baselineId, currentId] = process.argv.slice(2);
+  const load = async (tid: string) => (await (await fetch(`${base}/api/traces/${tid}`)).json()) as TraceDetail;
+  const { compareTraces } = await import("./compare.ts");
+  const c = compareTraces(await load(baselineId), await load(currentId));
+  console.log(JSON.stringify({
+    sentence: c.sentence,
+    deltaMs: c.deltaMs,
+    deltaPct: c.deltaPct,
+    sameEndpoint: c.sameEndpoint,
+    notes: c.notes,
+    stepDeltaSum: c.steps.reduce((t, s) => t + s.deltaMs, 0),
+    steps: c.steps.slice(0, 8).map((s) => ({ category: s.category, label: s.label, kind: s.kind, deltaMs: s.deltaMs, countBaseline: s.countBaseline, countThis: s.countThis })),
+  }, null, 1));
+  process.exit(0);
+}
+
 let traceId = id;
 if (id === "latest") {
   const list = (await (await fetch(`${base}/api/traces?limit=200`)).json()) as { traceId: string; route: string }[];

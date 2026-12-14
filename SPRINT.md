@@ -73,13 +73,15 @@
   - **Why:** Understand transaction behavior without debugger
   - **Status:** ✅ Verified on App B against the database (Gate 5 section h)
 
-- [ ] **6. Request comparison**
+- [x] **6. Request comparison** (done, see git log)
   - Select two requests (fast vs slow, success vs failure, etc)
   - Side-by-side comparison: what differs?
   - Highlight SQL, downstream calls, GC, durations
+  - ✅ "Compare with" menu on a selected request (same endpoint), "fastest" shortcut, shareable link
+  - ✅ Steps matched by SQL text / downstream call / method; time compared by self-time so differences add up to the total
+  - ✅ Sentence names the cause; leads with a query that ran many more times; lists status, transaction, security, GC and SQL-count differences
   - **Why:** Critical for "why is this slower than yesterday"
-  - **Est. effort:** 2 days
-  - **Status:** Not started
+  - **Status:** ✅ Verified on App A (402 ms database difference) and App C (16 extra queries); Gate 11
 
 ---
 

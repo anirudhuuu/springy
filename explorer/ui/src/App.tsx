@@ -5,18 +5,31 @@ import { RequestList } from "./RequestList.tsx";
 import { Waterfall } from "./Waterfall.tsx";
 import { Architecture } from "./Architecture.tsx";
 import { Spring } from "./Spring.tsx";
+import { Compare } from "./Compare.tsx";
 
 const POLL_MS = 1000;
 
 export function App() {
   const [traces, setTraces] = useState<TraceSummary[]>([]);
-  const [selected, setSelectedState] = useState<string | null>(
-    () => new URLSearchParams(location.hash.slice(1)).get("trace"),
-  );
+  const hashParams = () => new URLSearchParams(location.hash.slice(1));
+  const [selected, setSelectedState] = useState<string | null>(() => hashParams().get("trace"));
+  const [compareId, setCompareState] = useState<string | null>(() => hashParams().get("compare"));
+  const writeHash = (trace: string | null, compare: string | null) => {
+    const q = new URLSearchParams();
+    if (trace) q.set("trace", trace);
+    if (trace && compare) q.set("compare", compare);
+    history.replaceState(null, "", trace ? `#${q.toString()}` : location.pathname);
+  };
   const setSelected = (id: string | null) => {
     setSelectedState(id);
-    history.replaceState(null, "", id ? `#trace=${id}` : location.pathname);
+    setCompareState(null);
+    writeHash(id, null);
   };
+  const setCompare = (id: string | null) => {
+    setCompareState(id);
+    writeHash(selected, id);
+  };
+  const [baseline, setBaseline] = useState<TraceDetail | null>(null);
   const [detail, setDetail] = useState<TraceDetail | null>(null);
   const [stats, setStats] = useState<ReceiverStats | null>(null);
   const [spring, setSpring] = useState<Record<string, SpringContext[]>>({});
@@ -62,6 +75,28 @@ export function App() {
     };
   }, [selected]);
 
+  useEffect(() => {
+    if (!compareId) {
+      setBaseline(null);
+      return;
+    }
+    let alive = true;
+    api.trace(compareId).then((d) => alive && setBaseline(d)).catch(() => alive && setBaseline(null));
+    return () => {
+      alive = false;
+    };
+  }, [compareId]);
+
+  const current = traces.find((t) => t.traceId === selected) ?? null;
+  const candidates = useMemo(
+    () =>
+      traces.filter((t) => t.kind === "SERVER" && t.method && t.traceId !== selected && current && t.method === current.method && t.route === current.route),
+    [traces, selected, current],
+  );
+  const fastest = candidates.length ? candidates.reduce((a, b) => (b.durationMillis < a.durationMillis ? b : a)) : null;
+  const clock = (t: TraceSummary) =>
+    new Date(t.startNanos / 1e6).toLocaleTimeString([], { hour12: false, hour: "2-digit", minute: "2-digit", second: "2-digit" });
+
   const apps = useMemo(
     () => Object.values(spring).flatMap((ctxs) => ctxs.filter((c) => c.context.parentId === null)),
     [spring],
@@ -104,8 +139,28 @@ export function App() {
       <main className="panes">
         <RequestList traces={traces} selected={selected} onSelect={setSelected} />
         <section className="detail">
-          {detail ? (
-            <Waterfall trace={detail} />
+          {detail && compareId && baseline ? (
+            <Compare baseline={baseline} current={detail} onClose={() => setCompare(null)} onOpenBaseline={() => setSelected(compareId)} />
+          ) : detail ? (
+            <>
+              <div className="cmppick">
+                <label>
+                  Compare with{" "}
+                  <select value="" disabled={candidates.length === 0} onChange={(e) => e.target.value && setCompare(e.target.value)}>
+                    <option value="">{candidates.length ? "another request to this endpoint…" : "no other request to this endpoint yet"}</option>
+                    {candidates.map((t) => (
+                      <option key={t.traceId} value={t.traceId}>
+                        {clock(t)} · {t.durationMillis.toFixed(0)} ms · {t.status ?? "?"}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                {fastest && current && fastest.durationMillis < current.durationMillis && (
+                  <button onClick={() => setCompare(fastest.traceId)}>Compare with the fastest ({fastest.durationMillis.toFixed(0)} ms)</button>
+                )}
+              </div>
+              <Waterfall trace={detail} />
+            </>
           ) : (
             <div className="empty">
               {traces.length === 0
