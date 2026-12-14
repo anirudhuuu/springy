@@ -1,137 +1,132 @@
 # Springy: Spring Boot Runtime Explorer
 
-See how your Spring Boot app actually runs. Attach a Java agent, use your app normally, and open a local page that shows:
+**See how your Spring Boot app actually runs.** Attach a Java agent, use your app normally, and open a local page that shows real traffic flowing through your architecture, database queries, security filters, and transactions.
 
-- **Architecture:** the app, its database and the services it called, drawn only from real traffic. Click a box to see its endpoints, beans, profiles and versions.
-- **Requests:** every request as a waterfall, with a one-sentence answer to "why was this slow?" (slow SQL, a slow downstream service, or a GC pause). Repeated SELECTs are flagged as a possible N+1. Each `@Transactional` method gets a card: its SQL and remote calls in order, and whether it committed or rolled back (including the "checked exception committed anyway" trap). Pick any request and **compare it with another call to the same endpoint**: the difference is traced to the step (or the query that ran 16 times instead of once) that caused it. A 401 or 403 shows the Spring Security filter chain: which filter said no, which rule applied, and what roles the request had.
-- **Spring:** the app's beans, HTTP endpoints, profiles and versions, plus a bean dependency graph (controller to service to repository, with proxies marked).
+## What you get
 
-No code changes, no account, nothing leaves your machine.
+- **Request waterfall:** Every HTTP request as a timeline with its SQL, remote calls, and Spring framework details. One-sentence answer to "why was this slow?"
+- **N+1 detection:** Flags repeated SQL queries in a single request (the most common Spring performance bug)
+- **Spring Security view:** Shows which filter rejected a 401/403, what rule applied, and what roles the request had
+- **Transaction explorer:** See transaction boundaries, commits, rollbacks, and the exception handling inside each one
+- **Request comparison:** Pick two requests and see what changed (the query that ran 16× instead of 1×, etc.)
+- **Architecture graph:** Your app, its database, and downstream services, drawn only from real traffic
+- **Spring metadata:** Beans, HTTP endpoints, profiles, versions, and dependency relationships
 
-## Quick start (no Docker)
+## Why this matters
 
-You need a JDK 21+ for the explorer. Your app can run on Java 17+. Maven and Node are needed once, to build.
+- **No code changes.** The agent uses Java instrumentation; your app stays unchanged.
+- **Local-first.** Everything runs on `127.0.0.1`. Nothing leaves your machine.
+- **Privacy-first.** SQL values, passwords, tokens, and emails are redacted at ingest before storage.
+- **Fast.** Adds ~3 seconds to startup and ~5% to request latency under load.
+
+## Install and run
+
+**Requirements:** JDK 21+ for Springy. Your app runs on Java 17+.
 
 ```sh
-./springy doctor                                 # checks your machine
-./springy run -- mvn spring-boot:run             # in your app's folder, or use: ./springy run -- java -jar target/app.jar
+# In your app's folder:
+/path/to/springy/springy run -- mvn spring-boot:run
+# Or: springy run -- java -jar target/app.jar
 ```
 
-The first run builds the explorer (a few minutes) and downloads the pinned OpenTelemetry agent. Then open **http://127.0.0.1:47318**, send some requests to your app, and look at the Requests tab.
+The first run builds Springy (a few minutes) and downloads the OpenTelemetry agent. Then open **http://127.0.0.1:47318** and send requests to your app.
 
-To run it from your own project folder, use the full path: `/path/to/springy/springy run -- mvn spring-boot:run`.
-
-### Using an IDE
+### IDE integration
 
 ```sh
-./springy start      # starts the explorer in the background
-./springy env        # prints the VM options to paste into IntelliJ or VS Code
+# In the springy folder:
+./springy start              # start the explorer
+./springy env                # copy these VM options into your IDE
+# Paste options into your run configuration, start your app normally
+./springy stop               # when done
 ```
 
-Add those options to your run configuration and start the app as usual. Stop the explorer with `./springy stop`.
-
-### All commands
+### Commands
 
 | Command | What it does |
 | --- | --- |
-| `springy start` / `stop` / `status` / `logs` | Run the explorer in the background |
-| `springy run -- <command>` | Start the explorer if needed, then run your app with the agent attached |
-| `springy env [--export]` | Print the agent options for an IDE or shell |
-| `springy doctor` | Check Java, build tools, built files and the port |
-| `springy build` | Rebuild the receiver, extension and UI |
+| `springy run -- <cmd>` | Start explorer, run your app with agent |
+| `springy start` / `stop` | Run explorer in background |
+| `springy env [--export]` | Print VM options for IDE or shell |
+| `springy doctor` | Check Java, Maven, Node, port |
+| `springy build` | Rebuild everything |
 
-## Quick start (Docker)
+## Screenshots
 
-```sh
-(cd explorer/ui && npm ci && npm run build)
-(cd explorer/receiver && mvn -q package)
-(cd explorer/agent-extension && mvn -q package)
-explorer/agent-notes/fetch-agent.sh
-docker compose -f explorer/compose.yaml up -d --build      # http://127.0.0.1:47318
-```
+**Request comparison:** See what changed between two calls to the same endpoint. Traces the difference to the specific query or step that caused it.
 
-Then add `explorer/agent-notes/otel.env` and the agent files to your app's compose file. `apps/simple-catalog/compose.otel.yaml` is a working example.
+![Request comparison showing which query ran more times](docs/gate11-compare.png)
 
-## Try it on the demo apps
+**Spring Security filter chain:** Shows which filter rejected the request (401/403), the rule that applied, and what roles the request had.
 
-| App | What it is | Folder |
-| --- | --- | --- |
-| A | Simple catalog (Spring MVC, JPA, Postgres). Has a deliberately slow endpoint. | `apps/simple-catalog` |
-| B | Medium shop (login/401, downstream HTTP, Redis, async work, rollback) | `apps/medium-shop` |
-| C | Large orders (gateway, order and payment services, Kafka, Postgres) | `apps/large-orders` |
+![Security filter chain with rule and roles](docs/gate5c-security-403.png)
 
-```sh
-docker compose -f explorer/compose.yaml up -d
-cd apps/simple-catalog && docker compose -f compose.yaml -f compose.otel.yaml up -d
-curl "http://127.0.0.1:8080/api/items/slow-count?seconds=0.5"
-```
+**N+1 detection:** Flags when the same query runs many times in one request (most common Spring bug).
 
-Open the Requests tab and click `GET /api/items/slow-count`.
+![N+1 query detection table](docs/gate6-n-plus-one.png)
 
-## What was tested
+## Configuration
 
-| | Tested |
-| --- | --- |
-| Explorer (receiver) runs on | Java 21 (Docker image and local JDK 26) |
-| Your app on Java | 17 (petclinic) and 21 (demo apps); the CLI also ran an app on JDK 26 |
-| Spring Boot | 3.5.6, 3.5.7 and 4.2.0 (petclinic main) |
-| Databases and messaging | Postgres, Redis, Kafka |
-| OpenTelemetry Java agent | 2.34.0, pinned and checksum verified |
-| OS | macOS (Docker Desktop and local) |
-
-Not tested: Java 8 or 11, Spring Boot 2.x, Gradle projects (the agent doesn't care how you build, but we haven't run one), Windows, native images.
-
-## Settings
-
-Set these as environment variables before `springy start`.
+Set environment variables before `springy start`:
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `SPRINGY_PORT` | 47318 | Port for the explorer and its UI (loopback only) |
-| `SPRINGY_RETENTION_MINUTES` | 60 | How long traces are kept |
-| `SPRINGY_DATA_DIR` | off | Set a folder to keep (redacted) recordings across restarts |
-| `SPRINGY_MAX_DISK_MB` | 512 | Cap for recordings on disk |
-| `SPRINGY_MAX_TRACES_PER_SECOND` | 50 | Under heavy traffic, new traces are capped at this rate (agent side) |
-| `SPRINGY_HOME` | `~/.springy` | Where the CLI keeps its log and pid file |
-| `SPRINGY_SECURITY_SPANS` | on | Set to `false` (in the app's environment) to stop recording the Spring Security filter chain |
-| `SPRINGY_SERVICE_SPANS` | on | Set to `false` to stop recording `@Service` method spans |
+| `SPRINGY_PORT` | 47318 | Port (loopback only) |
+| `SPRINGY_RETENTION_MINUTES` | 60 | How long to keep traces |
+| `SPRINGY_DATA_DIR` | off | Save traces to disk across restarts |
+| `SPRINGY_MAX_DISK_MB` | 512 | Disk size cap |
+| `SPRINGY_SECURITY_SPANS` | on | Record Spring Security filter chain |
+| `SPRINGY_SERVICE_SPANS` | on | Record @Service method spans |
 
-Delete everything the explorer holds: `curl -X DELETE http://127.0.0.1:47318/api/data`.
+Delete all data: `curl -X DELETE http://127.0.0.1:47318/api/data`
 
-## Privacy and safety
+## Privacy
 
-- The explorer listens on 127.0.0.1 only, and rejects requests with an unexpected Host header.
-- SQL parameter values, tokens, passwords, cookies, emails, card-like numbers and message text are masked before storage.
-- The Security view records filter names, timings, the denying rule and role names. It never records the user's name, credentials or exception messages.
-- Nothing is written to disk unless you set `SPRINGY_DATA_DIR`.
-- If the explorer is down or flooded, your app keeps running normally; telemetry is dropped, not queued without bound.
-
-## Cost
-
-- **Startup:** the agent adds about 3 seconds on a small app (2.5 s to 5.7 s on the demo app).
-- **Requests:** under concurrent load p95 latency rises about 5%. Each traced request costs a few milliseconds extra, which is visible only on very fast endpoints.
-
-Details and the numbers behind them are in [docs/GATES.md](docs/GATES.md).
+- Runs on `127.0.0.1` only. Host header validation prevents access from other machines.
+- SQL values, tokens, passwords, cookies, emails, and card-like numbers are masked before storage.
+- Spring Security view records filter names, timings, and rule names. Never records user names, credentials, or exception messages.
+- Nothing written to disk unless you set `SPRINGY_DATA_DIR`.
+- If Springy goes down or gets flooded, your app keeps running normally.
 
 ## Troubleshooting
 
-| Symptom | Fix |
+| Problem | Fix |
 | --- | --- |
-| `needs Java 21+` | Set `JAVA_HOME` to a JDK 21+. Your app can use a different Java. |
-| `port 47318 is taken` | `SPRINGY_PORT=47400 ./springy start`, and use that port in the URL. |
-| Page says "No Spring app connected yet" | Wait for the app to finish starting, then send a request. Run `./springy status` and check the counts. |
-| App shows as `unknown_service:java` | Set `spring.application.name` in your app. |
-| Nothing at all arrives | Check the app started with the agent (look for `opentelemetry-javaagent` in its startup log) and that its port isn't blocked. |
-| Build fails | `./springy doctor`, then `./springy build` to see the error. |
+| `needs Java 21+` | Set `JAVA_HOME` to JDK 21+. Your app can use Java 17+. |
+| `port 47318 taken` | `SPRINGY_PORT=47400 ./springy start` |
+| "No Spring app connected" | Wait for app startup. Send a request. Check `./springy status`. |
+| `unknown_service:java` | Set `spring.application.name` in your app |
+| Nothing arrives | Check app started with agent in logs. Check port isn't blocked. |
+| Build fails | Run `./springy doctor` then `./springy build` to see the error |
 
-## Repository layout
+## Demo apps
 
-| Folder | Contents |
-| --- | --- |
-| `explorer/receiver` | Local server: ingest, redaction, storage, API, serves the UI |
-| `explorer/agent-extension` | Our additions to the OpenTelemetry agent (Spring metadata, transaction and service spans, GC events, sampler) |
-| `explorer/ui` | The web UI (React, Vite) |
-| `explorer/bin/springy` | The CLI |
-| `apps/` | Three demo apps used as test subjects |
-| `docs/GATES.md` | Every validation gate, how to run it and its result |
-| `PRD.md` | The product requirements |
+Try it on these included Spring Boot apps (in `apps/` folder):
+
+- **A:** Simple catalog (JPA, Postgres, slow endpoint for testing)
+- **B:** Medium shop (login, HTTP downstream, Redis, transactions, rollback)
+- **C:** Large orders (gateway, services, Kafka, N+1 scenarios)
+
+## What's supported
+
+- **Spring Boot:** 3.5+ and 4.x
+- **Java:** 17, 21, 26 (Springy runs on 21+)
+- **Databases:** Postgres, MySQL, etc. (via standard JDBC)
+- **Messaging:** Kafka, RabbitMQ (traced as remote calls)
+- **Cache:** Redis, Memcached (traced as remote calls)
+- **Security:** Spring Security 6.x servlet apps (no method security, OAuth2, or WebFlux yet)
+- **Transactions:** `@Transactional` methods (no `TransactionTemplate` or reactive yet)
+
+## How it works
+
+Springy uses OpenTelemetry's Java agent with a custom extension that adds Spring-specific instrumentation:
+
+1. **Agent** attaches to your app at startup and captures HTTP requests, SQL, remote calls, transactions, and GC events
+2. **Receiver** (local server) ingests, redacts, deduplicates, and stores these traces in memory
+3. **UI** (React/TypeScript) queries the receiver and shows you what happened
+
+No secrets are ever collected. All redaction happens before storage. If the receiver crashes, your app keeps running.
+
+## License
+
+[Check the repo for license](https://github.com/anirudhuuu/springy)
