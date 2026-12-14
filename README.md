@@ -68,6 +68,16 @@ Watch them appear in the debugger dashboard in real-time.
 - **Transactions:** See commits and rollbacks with the SQL inside each one
 - **Compare requests:** Pick two calls to see what changed between them
 
+## Screenshots
+
+**Dashboard:** Request list with timing, SQL count, and status
+
+![Springy dashboard showing request list](docs/springy-dashboard.png)
+
+**Request detail:** Timeline of your request with all spans, timings, and attributes
+
+![Springy request timeline showing spans and details](docs/springy-trace-detail.png)
+
 ## Requirements
 
 - **Java 21+** for Springy (your app can use Java 17+)
