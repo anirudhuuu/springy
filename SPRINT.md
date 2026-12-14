@@ -157,3 +157,5 @@
 - When task changes: update estimate or description
 
 Track progress: each task checked off = 1 commit on main.
+
+- [x] Privacy: expanded redaction regression tests (header variants, JSON/form secrets, SQL literals, null safety)

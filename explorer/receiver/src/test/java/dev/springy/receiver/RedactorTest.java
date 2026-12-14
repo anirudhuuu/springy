@@ -55,4 +55,28 @@ class RedactorTest {
         for (String leak : new String[]{"LEAK1", "LEAK2", "LEAK3", "LEAK4"}) assertFalse(out.contains(leak), out);
         assertTrue(out.contains("gatewayToken=[redacted])"), out);
     }
+
+    @Test void moreHeaderAndKeyVariantsAreRedacted() {
+        for (String h : new String[]{"x-api-key", "proxy-authorization", "set-cookie", "x-auth-token", "x-session-id"})
+            assertEquals(Redactor.REDACTED, Redactor.sanitize("http.response.header." + h, "v"), h);
+        assertEquals(Redactor.REDACTED, Redactor.sanitize("spring.datasource.password", "p"));
+        assertEquals(Redactor.REDACTED, Redactor.sanitize("client.secret", "p"));
+    }
+
+    @Test void jsonAndFormSecretsAreScrubbed() {
+        String out = Redactor.scrubText("body {\"password\":\"LEAK1\",\"apiKey\": \"LEAK2\"} form access_key=LEAK3&x=1");
+        for (String l : new String[]{"LEAK1", "LEAK2", "LEAK3"}) assertFalse(out.contains(l), out);
+    }
+
+    @Test void sqlCommentsAndNumbersInStringsAreMasked() {
+        String out = Redactor.sanitize("db.query.text", "select * from t where ssn = '123-45-6789' and card = 4111111111111111");
+        assertFalse(out.contains("6789"), out);
+        assertFalse(out.contains("4111"), out);
+    }
+
+    @Test void nullAndEmptyAreSafe() {
+        assertNull(Redactor.sanitize("anything", null));
+        assertEquals("", Redactor.sanitize("exception.message", ""));
+        assertNull(Redactor.scrubText(null));
+    }
 }
