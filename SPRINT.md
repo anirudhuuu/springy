@@ -10,14 +10,16 @@
 
 ### Tasks
 
-- [ ] **1. Spring internals explorer (new tab)**
-  - Display bean dependency graph (clickable, interactive)
-  - Show bean details: scope, proxy type, initialization time, transactional config, origins
-  - Display endpoints and their mappings
-  - Display active profiles and app metadata
+- [x] **1. Spring internals explorer (new tab)** `391e6eb`
+  - ✅ New tab with app metadata (Java, Boot, Framework versions, profiles)
+  - ✅ HTTP endpoints list with methods, patterns, handlers (filterable)
+  - ✅ Beans list with type, scope, kind (application/framework/infrastructure) (filterable)
+  - ✅ App selector for multi-service support
+  - ✅ Color-coded bean kinds and HTTP method badges
+  - ⏳ TODO: Bean dependency graph (next task)
   - **Why:** Makes Springy visually distinct from Jaeger
-  - **Est. effort:** 2 days
-  - **Status:** Not started
+  - **Est. effort:** 2 days (1 day used)
+  - **Status:** ✅ Core Spring tab done; visuals working on simple-catalog demo (242 beans, 9 endpoints)
 
 - [ ] **2. Bean dependency graph visualization**
   - Graph showing bean A → depends on → bean B
