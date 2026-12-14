@@ -1,178 +1,121 @@
 # Springy
 
-**Debugger for Spring Boot apps.** See your requests, SQL queries, database calls, and security filters in real-time, without changing your code.
+**See what your Spring Boot app is really doing, without changing its code.**
 
-## Getting started
+Run your app with Springy attached, click around, and open a web page that shows every request: the SQL it ran, the transaction it used, the security filters it passed through, and a plain-English reason when it was slow.
 
-### Step 1: Clone Springy
+![Architecture: your app, its callers and its database, drawn from real traffic](docs/architecture.png)
+
+## What it finds for you
+
+**N+1 queries.** One request ran the same SELECT 15 times. Springy flags it and shows the query.
+
+![N+1 query detection](docs/n-plus-one.png)
+
+**Why you got a 403 (or 401).** Which security filter said no, which rule applied, and which roles the caller had.
+
+![Spring Security filter chain on a 403](docs/security-403.png)
+
+**What a transaction really did.** Committed, rolled back, and the classic trap where a checked exception still commits.
+
+![Transaction that committed despite an exception](docs/transaction-committed-anyway.png)
+![Transaction that rolled back](docs/transaction-rollback.png)
+
+**What changed between two requests.** Pick any request, compare it with another, and see which step or query explains the difference.
+
+![Request comparison](docs/compare.png)
+
+**What is inside your app.** Beans, HTTP endpoints, profiles, versions, and a dependency graph (controller to service to repository, proxies marked).
+
+![Spring beans and endpoints](docs/spring-beans.png)
+
+## Add it to your app
+
+Springy is a separate tool. Your app only gets a Java agent when it starts. You change no code and no dependencies.
+
+You need **JDK 21+** for Springy itself (your app can run on Java 17+), plus **Maven** and **Node** once, to build it.
 
 ```bash
 git clone https://github.com/anirudhuuu/springy.git
-cd springy
 ```
 
-### Step 2: Connect your app
+### From the command line
 
-**Option A: Run from command line**
-
-In your app's folder, replace your normal startup with:
+Go to your app's folder and put `springy run --` in front of your usual start command:
 
 ```bash
 /path/to/springy/springy run -- mvn spring-boot:run
-# Or: /path/to/springy/springy run -- java -jar target/app.jar
+# or
+/path/to/springy/springy run -- java -jar target/your-app.jar
 ```
 
-That's it. Springy starts, your app starts with debugging enabled.
+The first run builds Springy (a few minutes). After that it starts in seconds.
 
-**Option B: Run in your IDE (IntelliJ, VS Code, Eclipse)**
-
-1. In the Springy folder, start the debugger:
-   ```bash
-   ./springy start
-   ```
-
-2. Get the VM options:
-   ```bash
-   ./springy env
-   ```
-   You'll see something like:
-   ```
-   -javaagent:/path/to/springy/explorer/agent-notes/lib/opentelemetry-javaagent.jar
-   -Dotel.javaagent.extensions=/path/to/springy/explorer/agent-extension/target/springy-extension.jar
-   ```
-
-3. Copy those options and paste them into your IDE's run configuration:
-   - **IntelliJ:** Run > Edit Configurations > VM options
-   - **VS Code:** Paste into launch.json `"args"`
-   - **Eclipse:** Run > Run Configurations > Arguments > VM arguments
-
-4. Start your app normally (Ctrl+Shift+D in IntelliJ, etc.)
-
-5. Open debugger: http://127.0.0.1:47318
-
-### Step 3: See what's happening
-
-Send requests to your app:
-```bash
-curl http://localhost:8080/api/my-endpoint
-```
-
-Watch them appear in the debugger dashboard in real-time.
-
-## What you'll see
-
-- **Request timeline:** Every HTTP call broken down into SQL, remote calls, and framework details
-- **Why is it slow?** One-sentence explanation: "slow query took 400ms", "GC pause took 200ms", etc.
-- **N+1 bugs:** Flags when the same SQL query runs 10+ times in one request
-- **Security issues:** Shows which filter blocked a 401/403 and why
-- **Transactions:** See commits and rollbacks with the SQL inside each one
-- **Compare requests:** Pick two calls to see what changed between them
-
-## Screenshots
-
-**Dashboard:** Request list with timing, SQL count, and status
-
-![Springy dashboard showing request list](docs/springy-dashboard.png)
-
-**Request detail:** Timeline of your request with all spans, timings, and attributes
-
-![Springy request timeline showing spans and details](docs/springy-trace-detail.png)
-
-## Requirements
-
-- **Java 21+** for Springy (your app can use Java 17+)
-- **Spring Boot 3.5+** or 4.x
-- Maven (for building)
-
-## Configuration
+### From IntelliJ, VS Code or Eclipse
 
 ```bash
-SPRINGY_PORT=47318                 # change port
-SPRINGY_RETENTION_MINUTES=60       # keep traces for N minutes
-SPRINGY_DATA_DIR=/tmp/springy      # save traces to disk (optional)
-SPRINGY_SECURITY_SPANS=false       # disable Spring Security recording (optional)
+/path/to/springy/springy start      # starts the Springy page in the background
+/path/to/springy/springy env        # prints the options to add to your app
 ```
 
-## Privacy
+Copy the `-javaagent:... -Dotel...` line that `springy env` prints into your run configuration's **VM options** (VS Code: `vmArgs`), then start your app as usual.
 
-- Runs on `127.0.0.1` only (your machine only)
-- SQL values, passwords, tokens, emails are automatically redacted
-- If Springy crashes, your app keeps running normally
-- If you don't set `SPRINGY_DATA_DIR`, nothing is saved to disk
+### Then
 
-## Common questions
+Open **http://127.0.0.1:47318**, use your app (browser, curl, tests), and watch the requests appear. Stop Springy with `springy stop`.
 
-**Q: Can I debug multiple apps at once?**  
-A: Yes. Start Springy once. Any number of apps can connect to it (they just need the same Java agent options).
+## How it works
 
-**Q: Does it slow down my app?**  
-A: Yes, slightly. About +3 seconds on startup. During requests, +5% latency under load. Acceptable for development.
+```
+your app + Java agent  ──(traces)──▶  Springy on 127.0.0.1:47318  ──▶  the page you open
+```
 
-**Q: What if I don't want to debug everything?**  
-A: Set `SPRINGY_SECURITY_SPANS=false` to skip Spring Security recording, or `SPRINGY_SERVICE_SPANS=false` to skip @Service methods.
+The agent watches HTTP requests, SQL, remote calls, Spring transactions and security filters, then sends them to a small server on your own machine. Nothing leaves your computer.
 
-**Q: Can I debug a production app?**  
-A: Technically yes, but Springy is designed for development/staging. It listens on localhost only, and adds overhead.
+## Commands
 
-**Q: Does it require special permissions?**  
-A: No. It's just a Java agent. No sudo, no special config, no container magic.
+| Command | What it does |
+| --- | --- |
+| `springy run -- <command>` | Start Springy if needed, then run your app with the agent |
+| `springy start` / `stop` / `status` / `logs` | Run Springy in the background |
+| `springy env` | Print the options to add to an IDE run configuration |
+| `springy doctor` | Check Java, Maven, Node and the port |
+| `springy build` | Rebuild Springy |
+
+## Settings
+
+Environment variables, set before `springy start`:
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `SPRINGY_PORT` | 47318 | Port for the page (loopback only) |
+| `SPRINGY_RETENTION_MINUTES` | 60 | How long requests are kept in memory |
+| `SPRINGY_DATA_DIR` | off | Folder to keep (already redacted) recordings across restarts |
+| `SPRINGY_SECURITY_SPANS` | on | `false` (in your app's environment) stops recording the security filter chain |
+| `SPRINGY_SERVICE_SPANS` | on | `false` stops recording `@Service` methods |
+
+Delete everything Springy holds: `curl -X DELETE http://127.0.0.1:47318/api/data`
+
+## Privacy and cost
+
+- Listens on `127.0.0.1` only. Nothing is written to disk unless you set `SPRINGY_DATA_DIR`.
+- SQL values, passwords, tokens, cookies, emails and card-like numbers are masked before anything is stored. The security view never records user names or credentials.
+- If Springy is stopped or overloaded, your app keeps running. Telemetry is dropped, not queued without limit.
+- Cost: about 3 seconds extra at startup and a few milliseconds per request (about 5% at the 95th percentile under load). This is meant for development and test, not production.
+
+## Supported
+
+Tested: Spring Boot 3.5 and 4.x, Java 17 and 21 for the app (Java 26 also ran), Spring MVC, Spring Data JPA/Hibernate, H2 and Postgres, Spring Security 6 (servlet), `@Transactional`, Redis, Kafka, macOS.
+
+Not supported: Spring Boot 2.x, WebFlux/reactive apps, native images, method security and OAuth2 views, `TransactionTemplate`, Windows (untested).
 
 ## Troubleshooting
 
 | Problem | Fix |
 | --- | --- |
-| "needs Java 21+" | Set `JAVA_HOME=/path/to/java21` |
-| Port 47318 taken | `SPRINGY_PORT=47400 ./springy start` |
-| "No app connected yet" | Wait for app to start, send it a request |
-| Nothing arrives in debugger | Check if app started with the agent (look for `opentelemetry-javaagent` in startup logs) |
-| Can't find `./springy` command | Run `chmod +x springy` or use `./springy/springy run ...` with full path |
-| App won't start with agent | Check Java version (`java -version` should show 17+), then try `./springy build` to rebuild |
-
-## How it works
-
-**Springy is a separate tool, not code you add to your app.**
-
-```
-Your Spring Boot App          Springy Debugger (separate process)
-┌─────────────────────┐       ┌──────────────────────────────┐
-│                     │       │                              │
-│  When you start:    │───────│  1. Springy starts first     │
-│  - HTTP requests    │  with │  2. Attaches Java agent      │
-│  - Database calls   │  Java │  3. Listens on port 47318    │
-│  - Remote calls     │ agent │                              │
-│                     │───────│  4. App sends traces via API │
-│                     │       │  5. Web dashboard shows data │
-│                     │       │                              │
-└─────────────────────┘       └──────────────────────────────┘
-   Your unchanged app         http://127.0.0.1:47318
-```
-
-**What actually happens:**
-
-1. Springy starts and runs a local HTTP server on port 47318
-2. You start your app with a Java agent (from Springy)
-3. The agent runs inside your app and watches requests/queries/calls
-4. Data flows to Springy's server automatically
-5. You open the web dashboard to see it all
-
-**Your code never changes.** Zero modifications needed. The agent uses Java instrumentation, a built-in Java feature.
-
-## Supported
-
-- Spring Boot 3.5+ and 4.x
-- Java 17+
-- Spring Security (servlet apps)
-- @Transactional methods
-- SQL databases (Postgres, MySQL, etc.)
-- Remote HTTP calls, Kafka, Redis
-
-## Not supported yet
-
-- Spring Boot 2.x
-- WebFlux, reactive apps
-- Native images
-- Windows (tested on macOS, should work on Linux)
-
----
-
-For questions or issues: [GitHub Issues](https://github.com/anirudhuuu/springy/issues)
+| `needs Java 21+` | Point `JAVA_HOME` at a JDK 21+. Your app can use another Java. |
+| Port 47318 is taken | `SPRINGY_PORT=47400 springy start`, and use that port in the URL |
+| Page says "No Spring app connected yet" | Wait for the app to finish starting, then send it a request |
+| App shows as `unknown_service:java` | Set `spring.application.name` in your app |
+| Nothing arrives | Check the app's startup log mentions `opentelemetry-javaagent`, then run `springy status` |
+| Build fails | `springy doctor`, then `springy build` to see the error |
