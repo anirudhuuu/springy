@@ -6,6 +6,21 @@ import { Waterfall } from "./Waterfall.tsx";
 import { Architecture } from "./Architecture.tsx";
 import { Spring } from "./Spring.tsx";
 import { Compare } from "./Compare.tsx";
+import { ApiClient } from "./ApiClient.tsx";
+import { Button } from "@/components/ui/button";
+import { Chip } from "@/components/ui/chip";
+import { NativeSelect } from "@/components/native-select";
+import { SoundToggle, UiSounds } from "@/components/sound-toggle";
+import { ThemeToggle } from "@/components/theme-switcher";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+
+type View = "architecture" | "requests" | "api" | "spring";
+const VIEWS: { id: View; label: string }[] = [
+  { id: "architecture", label: "Architecture" },
+  { id: "requests", label: "Requests" },
+  { id: "api", label: "API Client" },
+  { id: "spring", label: "Spring" },
+];
 
 const POLL_MS = 1000;
 
@@ -34,12 +49,23 @@ export function App() {
   const [stats, setStats] = useState<ReceiverStats | null>(null);
   const [spring, setSpring] = useState<Record<string, SpringContext[]>>({});
   const [offline, setOffline] = useState(false);
-  const [view, setViewState] = useState<"architecture" | "requests" | "spring">(
-    () => {
-      const h = new URLSearchParams(location.hash.slice(1));
-      return h.get("view") === "spring" ? "spring" : h.get("trace") ? "requests" : "architecture";
-    },
-  );
+  const [view, setViewState] = useState<View>(() => {
+    const h = new URLSearchParams(location.hash.slice(1));
+    const v = h.get("view");
+    return v === "spring" || v === "api" ? v : h.get("trace") ? "requests" : "architecture";
+  });
+  const setView = (v: View) => {
+    setViewState(v);
+    if (v === "spring" || v === "api") history.replaceState(null, "", `#view=${v}`);
+    else history.replaceState(null, "", selected && v === "requests" ? `#trace=${selected}` : location.pathname);
+  };
+  // The API client keeps its request, response and history while you look at a trace and come back.
+  const [apiOpened, setApiOpened] = useState(view === "api");
+  useEffect(() => { if (view === "api") setApiOpened(true); }, [view]);
+  const openTrace = (id: string) => {
+    setSelected(id);
+    setViewState("requests");
+  };
 
   useEffect(() => {
     let alive = true;
@@ -103,69 +129,85 @@ export function App() {
   );
 
   return (
-    <div className="shell">
-      <header className="topbar">
-        <strong className="brand">Springy</strong>
-        <nav className="tabs" role="tablist">
-          {(["architecture", "requests", "spring"] as const).map((v) => (
-            <button key={v} role="tab" aria-selected={view === v} className={view === v ? "tab on" : "tab"}
-                    onClick={() => setViewState(v)}>
-              {v === "architecture" ? "Architecture" : v === "requests" ? "Requests" : "Spring"}
-            </button>
-          ))}
-        </nav>
-        {apps.map((c) => (
-          <span key={c.app.name} className="appchip" title={`${c.beans.length} beans, ${c.mappings.length} endpoints`}>
-            {c.app.name} · Java {c.app.javaVersion} · Boot {c.app.springBootVersion ?? "?"} · profiles{" "}
-            {c.profiles.active.length ? c.profiles.active.join(", ") : `(default)`} · {c.mappings.length} endpoints ·{" "}
-            {c.beans.filter((b) => b.kind === "application").length} app beans
-          </span>
+    <div className="flex h-screen flex-col bg-background text-foreground">
+      <UiSounds />
+      <header className="flex h-12 shrink-0 items-center gap-4 border-b bg-card px-4">
+        <div className="flex items-center gap-2">
+          <span aria-hidden className="size-2.5 bg-primary" />
+          <strong className="font-heading text-sm font-extrabold tracking-[0.2em] uppercase">Springy</strong>
+        </div>
+        <Tabs value={view} onValueChange={(v) => setView(v as View)}>
+          <TabsList variant="line" aria-label="Views">
+            {VIEWS.map((v) => (
+              <TabsTrigger key={v.id} value={v.id}>{v.label}</TabsTrigger>
+            ))}
+          </TabsList>
+        </Tabs>
+        {apps.slice(0, 1).map((c) => (
+          <Chip
+            key={c.app.name}
+            title={`${c.beans.length} beans, ${c.mappings.length} endpoints, profiles: ${c.profiles.active.length ? c.profiles.active.join(", ") : "(default)"}`}
+          >
+            <strong className="font-semibold text-foreground">{c.app.name}</strong> · Java {c.app.javaVersion} · Boot {c.app.springBootVersion ?? "?"} · {c.mappings.length} endpoints
+          </Chip>
         ))}
-        {apps.length === 0 && <span className="muted">No Spring app connected yet</span>}
-        <span className="spacer" />
-        {offline && <span className="warn">Receiver unreachable</span>}
+        {apps.length > 1 && <Chip>+{apps.length - 1} more</Chip>}
+        {apps.length === 0 && <span className="text-xs text-muted-foreground">No Spring app connected yet</span>}
+        <span className="flex-1" />
+        {offline && <span className="text-xs font-semibold text-destructive">Receiver unreachable</span>}
         {stats && stats.requestsDroppedQueueFull > 0 && (
-          <span className="warn" title="The receiver was overloaded and dropped some telemetry batches.">
+          <span className="text-xs font-semibold text-destructive" title="The receiver was overloaded and dropped some telemetry batches.">
             {stats.requestsDroppedQueueFull} batches dropped
           </span>
         )}
-        <button onClick={() => api.clear().then(() => setSelected(null))}>Clear</button>
+        <Button variant="outline" size="xs" onClick={() => api.clear().then(() => setSelected(null))}>Clear</Button>
+        <SoundToggle labelClassName="hidden lg:inline" />
+        <ThemeToggle />
       </header>
-      {view === "architecture" ? (
-        <Architecture spring={spring} />
-      ) : view === "spring" ? (
-        <Spring spring={spring} />
-      ) : (
-      <main className="panes">
+      {apiOpened && (
+        <div className={view === "api" ? "flex min-h-0 flex-1 flex-col" : "hidden"}>
+          <ApiClient spring={spring} traces={traces} onOpenTrace={openTrace} />
+        </div>
+      )}
+      {view === "architecture" && <Architecture spring={spring} />}
+      {view === "spring" && <Spring spring={spring} />}
+      {view === "requests" && (
+      <main className="grid min-h-0 flex-1 grid-cols-[minmax(420px,36%)_1fr]">
         <RequestList traces={traces} selected={selected} onSelect={setSelected} />
-        <section className="detail">
+        <section className="min-w-0 overflow-auto px-5 py-4">
           {detail && compareId && baseline ? (
             <Compare baseline={baseline} current={detail} onClose={() => setCompare(null)} onOpenBaseline={() => setSelected(compareId)} />
           ) : detail ? (
             <>
-              <div className="cmppick">
-                <label>
-                  Compare with{" "}
-                  <select value="" disabled={candidates.length === 0} onChange={(e) => e.target.value && setCompare(e.target.value)}>
+              <div className="mb-3 flex items-center gap-3">
+                <label className="flex items-center gap-2 text-xs text-muted-foreground">
+                  Compare with
+                  <NativeSelect value="" disabled={candidates.length === 0} onChange={(e) => e.target.value && setCompare(e.target.value)}>
                     <option value="">{candidates.length ? "another request to this endpoint…" : "no other request to this endpoint yet"}</option>
                     {candidates.map((t) => (
                       <option key={t.traceId} value={t.traceId}>
                         {clock(t)} · {t.durationMillis.toFixed(0)} ms · {t.status ?? "?"}
                       </option>
                     ))}
-                  </select>
+                  </NativeSelect>
                 </label>
                 {fastest && current && fastest.durationMillis < current.durationMillis && (
-                  <button onClick={() => setCompare(fastest.traceId)}>Compare with the fastest ({fastest.durationMillis.toFixed(0)} ms)</button>
+                  <Button variant="outline" size="xs" onClick={() => setCompare(fastest.traceId)}>Compare with the fastest ({fastest.durationMillis.toFixed(0)} ms)</Button>
                 )}
               </div>
               <Waterfall trace={detail} />
             </>
           ) : (
-            <div className="empty">
-              {traces.length === 0
-                ? "Waiting for requests. Call your app with your usual client (curl, Postman, browser)."
-                : "Select a request to see where its time went."}
+            <div className="mx-auto mt-24 max-w-sm text-center text-muted-foreground">
+              <p className="text-sm text-foreground">
+                {traces.length === 0 ? "Waiting for requests." : "Select a request to see where its time went."}
+              </p>
+              {traces.length === 0 && (
+                <>
+                  <p className="mt-2 text-xs leading-relaxed">Call your app from a browser, curl or Postman, or send one right here.</p>
+                  <Button className="mt-4" size="sm" onClick={() => setView("api")}>Open the API Client</Button>
+                </>
+              )}
             </div>
           )}
         </section>

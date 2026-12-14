@@ -31,6 +31,11 @@ public final class TraceView {
         m.put("startNanos", r.startNanos());
         m.put("durationMillis", r.durationMillis());
         m.put("spanCount", spans.size());
+        if ("SERVER".equals(r.kind()) && r.attributes().get("server.address") != null) {
+            Object port = r.attributes().get("server.port");
+            Object scheme = r.attributes().getOrDefault("url.scheme", "http");
+            m.put("origin", scheme + "://" + r.attributes().get("server.address") + (port == null ? "" : ":" + port));
+        }
         addSqlStats(m, spans);
         return m;
     }

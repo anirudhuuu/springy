@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { NativeSelect } from "@/components/native-select";
 import { api, poolAlert, type Graph, type GraphEdge, type GraphNode, type SpringContext } from "./api.ts";
 import { Runtime } from "./Runtime.tsx";
 import { layout, NODE_H, NODE_W, type Placed } from "./layout.ts";
@@ -53,20 +54,20 @@ export function Architecture(props: { spring: Record<string, SpringContext[]> })
         <div className="toolbar">
           <label>
             Time{" "}
-            <select value={minutes} onChange={(e) => setMinutes(Number(e.target.value))}>
+            <NativeSelect value={minutes} onChange={(e) => setMinutes(Number(e.target.value))}>
               {RANGES.map((r) => (
                 <option key={r.minutes} value={r.minutes}>{r.label}</option>
               ))}
-            </select>
+            </NativeSelect>
           </label>
           <label>
             App{" "}
-            <select value={app} onChange={(e) => setApp(e.target.value)}>
+            <NativeSelect value={app} onChange={(e) => setApp(e.target.value)}>
               <option value="">All apps</option>
               {apps.map((a) => (
                 <option key={a} value={a}>{a}</option>
               ))}
-            </select>
+            </NativeSelect>
           </label>
           <span className="muted">
             Only what was observed. Things never called are not shown; that does not mean they are broken.
@@ -76,7 +77,7 @@ export function Architecture(props: { spring: Record<string, SpringContext[]> })
           <svg width={placed.width} height={placed.height} role="img" aria-label="Observed architecture">
             <defs>
               <marker id="arrow" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="7" markerHeight="7" orient="auto">
-                <path d="M0,0 L10,5 L0,10 z" fill="#8a94a6" />
+                <path d="M0,0 L10,5 L0,10 z" className="arrowhead" />
               </marker>
             </defs>
             {graph!.edges.map((e) => (

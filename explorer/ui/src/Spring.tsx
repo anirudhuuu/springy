@@ -1,4 +1,6 @@
 import { useMemo, useState } from "react";
+import { Input } from "@/components/ui/input";
+import { NativeSelect } from "@/components/native-select";
 import type { SpringContext } from "./api.ts";
 import { BeanGraph } from "./BeanGraph.tsx";
 
@@ -49,13 +51,13 @@ export function Spring({ spring }: SpringProps) {
       <div className="spring-header">
         <div className="app-selector">
           {apps.length > 1 && (
-            <select value={appName ?? ""} onChange={(e) => setAppName(e.target.value || null)}>
+            <NativeSelect value={appName ?? ""} onChange={(e) => setAppName(e.target.value || null)}>
               {apps.map((a) => (
                 <option key={a.app.name} value={a.app.name}>
                   {a.app.name}
                 </option>
               ))}
-            </select>
+            </NativeSelect>
           )}
         </div>
       </div>
@@ -104,12 +106,12 @@ export function Spring({ spring }: SpringProps) {
         {/* Endpoints / Mappings */}
         <section className="endpoints-section">
           <h3>HTTP Endpoints ({filteredMappings.length})</h3>
-          <input
+          <Input
             type="text"
             placeholder="Filter endpoints..."
             value={mappingFilter}
             onChange={(e) => setMappingFilter(e.target.value)}
-            className="filter-input"
+            className="mb-3 max-w-xs"
           />
           <div className="mappings-list">
             {filteredMappings.length === 0 ? (
@@ -158,12 +160,12 @@ export function Spring({ spring }: SpringProps) {
               Infrastructure: <strong>{infraBeans}</strong>
             </span>
           </div>
-          <input
+          <Input
             type="text"
             placeholder="Filter beans by name or type..."
             value={beanFilter}
             onChange={(e) => setBeanFilter(e.target.value)}
-            className="filter-input"
+            className="mb-3 max-w-xs"
           />
           <div className="beans-list">
             {filteredBeans.length === 0 ? (

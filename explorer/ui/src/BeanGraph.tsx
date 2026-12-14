@@ -36,7 +36,7 @@ export function BeanGraph({ beans }: { beans: Bean[] }) {
           <svg width={g.width} height={g.height} role="img" aria-label="Bean dependency graph">
             <defs>
               <marker id="beanArrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
-                <path d="M0,0 L10,5 L0,10 z" fill="#8a94a6" />
+                <path d="M0,0 L10,5 L0,10 z" className="arrowhead" />
               </marker>
             </defs>
             {g.edges.map((e) => {

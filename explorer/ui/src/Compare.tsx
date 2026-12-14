@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { Button } from "@/components/ui/button";
 import { CATEGORY_LABEL, type TraceDetail } from "./analyze.ts";
 import { compareTraces, type Side } from "./compare.ts";
 
@@ -30,8 +31,8 @@ export function Compare(props: { baseline: TraceDetail; current: TraceDetail; on
   return (
     <div className="compare">
       <div className="cmpbar">
-        <button onClick={props.onClose}>← Back to this request</button>
-        <button onClick={props.onOpenBaseline}>Open the baseline</button>
+        <Button variant="outline" size="xs" onClick={props.onClose}>← Back to this request</Button>
+        <Button variant="outline" size="xs" onClick={props.onOpenBaseline}>Open the baseline</Button>
       </div>
       <div className="cmpcards">
         <Card title="Baseline" s={c.baseline} />
@@ -75,7 +76,7 @@ export function Compare(props: { baseline: TraceDetail; current: TraceDetail; on
         </tbody>
       </table>
       {c.steps.length > TOP && (
-        <button onClick={() => setAll(!all)}>{all ? "Show only the biggest differences" : `Show all ${c.steps.length} steps`}</button>
+        <Button variant="outline" size="xs" onClick={() => setAll(!all)}>{all ? "Show only the biggest differences" : `Show all ${c.steps.length} steps`}</Button>
       )}
 
       <h3 className="cmphead">By kind of work</h3>

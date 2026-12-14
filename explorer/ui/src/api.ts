@@ -16,6 +16,30 @@ export interface TraceSummary {
   dbMillis?: number;
   /** Most times one identical SELECT ran in this request. */
   maxRepeatedSelect?: number;
+  /** Where the app was reached, e.g. http://localhost:8080 (server requests only). */
+  origin?: string;
+}
+
+export interface SendRequest {
+  method: string;
+  url: string;
+  headers: Record<string, string>;
+  body: string | null;
+}
+
+export interface SendResult {
+  /** The trace this request will appear under; null when the caller supplied its own traceparent. */
+  traceId: string | null;
+  status?: number;
+  durationMs?: number;
+  headers?: Record<string, string>;
+  body?: string | null;
+  bodyBytes?: number;
+  truncated?: boolean;
+  binary?: boolean;
+  ignoredHeaders?: string[];
+  /** Set when nothing came back: refused, timed out, or Springy would not send it. */
+  error?: string;
 }
 
 export interface ReceiverStats {
@@ -110,4 +134,12 @@ export const api = {
   metrics: (service: string, minutes = 5) =>
     get<MetricSeries[]>(`/api/metrics?service=${encodeURIComponent(service)}&sinceMinutes=${minutes}`),
   clear: () => fetch("/api/traces", { method: "DELETE" }),
+  send: async (req: SendRequest): Promise<SendResult> => {
+    const r = await fetch("/api/send", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(req) });
+    const text = await r.text();
+    let json: SendResult | null = null;
+    try { json = JSON.parse(text) as SendResult; } catch { /* plain-text error */ }
+    if (json && (r.ok || json.error)) return { ...json, traceId: json.traceId ?? null };
+    return { traceId: null, error: text || `Springy answered ${r.status}` };
+  },
 };

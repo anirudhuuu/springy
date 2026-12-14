@@ -9,6 +9,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.InetSocketAddress;
+import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -26,6 +27,7 @@ import java.util.logging.Logger;
  *   <li>Spring metadata from our agent extension: POST /v1/spring-metadata</li>
  *   <li>Read API for the UI: GET /api/stats, /api/traces, /api/traces/{id}, /api/spring-metadata; DELETE /api/traces</li>
  *   <li>DELETE /api/data wipes everything held: traces, metrics, Spring metadata</li>
+ *   <li>POST /api/send: the UI's "Try it" request, sent to an app on this machine (see {@link Sender})</li>
  * </ul>
  * Ingest never blocks: requests go into a bounded queue; when it is full the request is dropped and counted.
  */
@@ -41,6 +43,13 @@ public final class ReceiverMain {
     private final AtomicLong captureSeq = new AtomicLong();
     private HttpServer server;
     private Journal journal;
+    // Separate from the HTTP server's threads so a slow app can never hold up telemetry ingest.
+    private final java.util.concurrent.ThreadPoolExecutor sendPool = new java.util.concurrent.ThreadPoolExecutor(
+            0, 4, 30, java.util.concurrent.TimeUnit.SECONDS, new java.util.concurrent.SynchronousQueue<>(), r -> {
+                Thread t = new Thread(r, "springy-send");
+                t.setDaemon(true);
+                return t;
+            });
 
     public ReceiverMain(Config config) {
         this.config = config;
@@ -61,6 +70,7 @@ public final class ReceiverMain {
             return t;
         }));
         server.createContext("/v1/", this::ingest);
+        server.createContext("/api/send", this::send);
         server.createContext("/api/", this::api);
         server.createContext("/", this::ui);
         if (config.dataDir() != null) {
@@ -233,11 +243,47 @@ public final class ReceiverMain {
         }
     }
 
+    // ---------------------------------------------------------------- try-it proxy
+
+    private void send(HttpExchange ex) throws IOException {
+        try {
+            if (!hostAllowed(ex)) { send(ex, 403, "text/plain", "host not allowed"); ex.close(); return; }
+            if (!"POST".equals(ex.getRequestMethod())) { send(ex, 405, "text/plain", "POST only"); ex.close(); return; }
+            // A JSON body forces a CORS preflight, and a browser page on another origin never passes it.
+            String type = Optional.ofNullable(ex.getRequestHeaders().getFirst("Content-Type")).orElse("");
+            if (!type.startsWith("application/json") || !originAllowed(ex)) {
+                send(ex, 403, "text/plain", "forbidden"); ex.close(); return;
+            }
+            byte[] body = readBounded(ex.getRequestBody(), 2 << 20);
+            if (body == null) { send(ex, 413, "text/plain", "request too large"); ex.close(); return; }
+            com.fasterxml.jackson.databind.JsonNode req;
+            try { req = JSON.readTree(body); } catch (IOException e) { send(ex, 400, "text/plain", "invalid JSON"); ex.close(); return; }
+            try {
+                sendPool.execute(() -> {
+                    try {
+                        try { sendJson(ex, 200, Sender.send(req)); }
+                        catch (Sender.Refused r) { sendJson(ex, 400, Map.of("error", r.getMessage())); }
+                    } catch (Exception e) {
+                        log.fine("send failed: " + e);
+                    } finally {
+                        ex.close();
+                    }
+                });
+            } catch (java.util.concurrent.RejectedExecutionException e) {
+                send(ex, 429, "text/plain", "too many requests in flight"); ex.close();
+            }
+        } catch (IOException | RuntimeException e) {
+            ex.close();
+            throw e;
+        }
+    }
+
     // ---------------------------------------------------------------- static UI
 
     private static final Map<String, String> TYPES = Map.of(
             "html", "text/html; charset=utf-8", "js", "text/javascript", "css", "text/css",
-            "svg", "image/svg+xml", "json", "application/json", "png", "image/png", "ico", "image/x-icon");
+            "svg", "image/svg+xml", "json", "application/json", "png", "image/png", "ico", "image/x-icon",
+            "woff2", "font/woff2", "woff", "font/woff", "wav", "audio/wav");
 
     private void ui(HttpExchange ex) throws IOException {
         try (ex) {
@@ -270,6 +316,14 @@ public final class ReceiverMain {
         int colon = host.lastIndexOf(':');
         if (colon > 0 && !host.endsWith("]")) host = host.substring(0, colon);
         return config.allowedHosts().contains(host);
+    }
+
+    /** A browser sends Origin on cross-site POSTs; only our own UI (a loopback host) may call the proxy. */
+    private boolean originAllowed(HttpExchange ex) {
+        String origin = ex.getRequestHeaders().getFirst("Origin");
+        if (origin == null) return true; // curl and scripts send none; a cross-site page always does
+        try { return config.allowedHosts().contains(String.valueOf(URI.create(origin).getHost()).toLowerCase()); }
+        catch (IllegalArgumentException e) { return false; }
     }
 
     Map<String, Object> statsJson() {
