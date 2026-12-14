@@ -8,6 +8,7 @@
 #                                        springy run -- java -jar target/app.jar
 #   springy env                   print JAVA_TOOL_OPTIONS to paste into your IDE run configuration
 #                                   (or: eval "$(springy env --export)" in a shell)
+#   springy doctor                check your machine (Java, build tools, port)
 #   springy build                 build the receiver, extension and UI from source (JDK 21+, Maven, Node)
 #
 # Needs Java 21+ for the explorer itself; your app can be on Java 17+.
@@ -15,7 +16,12 @@
 # recordings across restarts), SPRINGY_RETENTION_MINUTES (60).
 set -euo pipefail
 
-BIN=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+SELF=${BASH_SOURCE[0]}
+while [ -L "$SELF" ]; do
+  LINK=$(readlink "$SELF")
+  case "$LINK" in /*) SELF=$LINK ;; *) SELF=$(dirname "$SELF")/$LINK ;; esac
+done
+BIN=$(cd "$(dirname "$SELF")" && pwd)
 EXPLORER=$(cd "$BIN/.." && pwd)
 PORT=${SPRINGY_PORT:-47318}
 HOME_DIR=${SPRINGY_HOME:-$HOME/.springy}
@@ -50,7 +56,10 @@ check_artifacts() {
   [ -f "$RECEIVER_JAR" ] || missing+=("receiver jar")
   [ -f "$EXT_JAR" ] || missing+=("agent extension jar")
   [ -f "$UI_DIR/index.html" ] || missing+=("UI build")
-  [ ${#missing[@]} -eq 0 ] || die "missing: ${missing[*]}. Run: springy build"
+  if [ ${#missing[@]} -gt 0 ]; then
+    say "first run: building the explorer (missing: ${missing[*]}), this takes a few minutes"
+    build
+  fi
   [ -f "$AGENT_JAR" ] || { say "downloading the OpenTelemetry agent (pinned, checksum verified)"; "$EXPLORER/agent-notes/fetch-agent.sh" >&2; }
 }
 
@@ -114,7 +123,26 @@ build() {
   (cd "$EXPLORER/agent-extension" && mvn -q -B package -DskipTests)
   (cd "$EXPLORER/ui" && npm ci --silent && npm run -s build)
   "$EXPLORER/agent-notes/fetch-agent.sh" >&2
-  say "built. Next: springy start"
+  say "built"
+}
+
+doctor() {
+  local ok=0
+  chk() { if eval "$2" >/dev/null 2>&1; then echo "  ok       $1"; else echo "  MISSING  $1  ($3)"; ok=1; fi; }
+  echo "springy doctor"
+  local j; j=$(command -v java || true)
+  if [ -n "$j" ]; then
+    local v; v=$(java_major "$j")
+    if [ "${v:-0}" -ge 21 ]; then echo "  ok       java $v"; else echo "  TOO OLD  java $v (the explorer needs 21+; your app can be 17+)"; ok=1; fi
+  else echo "  MISSING  java  (install a JDK 21+)"; ok=1; fi
+  chk "maven (only to build)" "command -v mvn" "brew install maven"
+  chk "node + npm (only to build)" "command -v npm" "install Node 20+"
+  chk "receiver jar" "test -f $RECEIVER_JAR" "built on first start"
+  chk "agent extension jar" "test -f $EXT_JAR" "built on first start"
+  chk "UI build" "test -f $UI_DIR/index.html" "built on first start"
+  chk "OpenTelemetry agent" "test -f $AGENT_JAR" "downloaded on first start"
+  if lsof -nP -iTCP:"$PORT" -sTCP:LISTEN >/dev/null 2>&1 && ! running; then echo "  BUSY     port $PORT is used by another program (set SPRINGY_PORT)"; ok=1; fi
+  return $ok
 }
 
 case "${1:-help}" in
@@ -125,6 +153,7 @@ case "${1:-help}" in
   env) shift; env_cmd "$@" ;;
   run) shift; run_cmd "$@" ;;
   build) build ;;
-  help|-h|--help) sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//' ;;
+  doctor) doctor ;;
+  help|-h|--help) sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//' ;;
   *) die "unknown command '$1' (try: springy help)" ;;
 esac
