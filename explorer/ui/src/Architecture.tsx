@@ -1,7 +1,10 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Background, BaseEdge, EdgeLabelRenderer, getBezierPath, Handle, Position, ReactFlow, type Edge, type EdgeProps, type Node, type NodeProps } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
-import { NativeSelect } from "@/components/native-select";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { MethodBadge } from "@/components/method-badge";
+import { Badge } from "@/components/ui/badge";
+import { CaretDownIcon } from "@phosphor-icons/react";
 import { api, poolAlert, type Graph, type GraphEdge, type GraphNode, type PoolUsage, type SpringContext } from "./api.ts";
 import { Runtime } from "./Runtime.tsx";
 import { layout, NODE_H, NODE_W, type Placed } from "./layout.ts";
@@ -109,20 +112,22 @@ export function Architecture(props: { spring: Record<string, SpringContext[]> })
         <div className="mb-2 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs">
           <label className="flex items-center gap-2">
             Time
-            <NativeSelect value={minutes} onChange={(e) => setMinutes(Number(e.target.value))}>
-              {RANGES.map((r) => (
-                <option key={r.minutes} value={r.minutes}>{r.label}</option>
-              ))}
-            </NativeSelect>
+            <Select value={minutes} onValueChange={(v) => v != null && setMinutes(Number(v))} clearable={false}>
+              <SelectTrigger size="sm" className="w-44" aria-label="Time range"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                {RANGES.map((r) => <SelectItem key={r.minutes} value={r.minutes}>{r.label}</SelectItem>)}
+              </SelectContent>
+            </Select>
           </label>
           <label className="flex items-center gap-2">
             App
-            <NativeSelect value={app} onChange={(e) => setApp(e.target.value)}>
-              <option value="">All apps</option>
-              {apps.map((a) => (
-                <option key={a} value={a}>{a}</option>
-              ))}
-            </NativeSelect>
+            <Select value={app} onValueChange={(v) => setApp(v ?? "")} clearable={false}>
+              <SelectTrigger size="sm" className="w-44" aria-label="Application"><SelectValue placeholder="All apps" /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="">All apps</SelectItem>
+                {apps.map((a) => <SelectItem key={a} value={a}>{a}</SelectItem>)}
+              </SelectContent>
+            </Select>
           </label>
           <span className="text-muted-foreground">
             Only what was observed. Things never called are not shown; that does not mean they are broken.
@@ -155,7 +160,14 @@ export function Architecture(props: { spring: Record<string, SpringContext[]> })
         )}
       </div>
       <aside className="w-[380px] shrink-0 overflow-auto border-l bg-card px-4 py-3">
-        {sel ? <Inspector n={sel} graph={graph!} spring={props.spring} /> : <div className="text-muted-foreground">Select a node to inspect it.</div>}
+        {sel ? (
+          <Inspector n={sel} graph={graph!} spring={props.spring} />
+        ) : (
+          <div className="flex h-full flex-col items-center justify-center gap-1 text-center text-muted-foreground">
+            <p className="text-sm font-medium text-foreground">Nothing selected</p>
+            <p className="max-w-[16rem] text-xs leading-relaxed">Click a box or an arrow to see its endpoints, the calls it makes and the beans behind it.</p>
+          </div>
+        )}
       </aside>
     </div>
   );
@@ -219,98 +231,193 @@ function ArchEdgeView({ id, sourceX, sourceY, targetX, targetY, sourcePosition, 
   );
 }
 
+const CAP = 6;
+
 function Inspector({ n, graph, spring }: { n: Placed; graph: Graph; spring: Record<string, SpringContext[]> }) {
   const incoming = graph.edges.filter((e) => e.to === n.id);
   const outgoing = graph.edges.filter((e) => e.from === n.id);
   const label = (id: string) => graph.nodes.find((x) => x.id === id)?.label ?? id;
   const ctx = n.type === "service" ? spring[n.label]?.find((c) => c.context.parentId === null) : undefined;
+  const tiles = tilesFor(n, incoming);
+
   return (
-    <div>
-      <div className="muted">{TYPE_LABEL[n.type]}</div>
-      <h3 className="inspTitle">{n.label}</h3>
-      {n.type === "service" && (
-        <p>
-          {n.stats.requests ?? 0} requests · p95 {f(n.stats.p95Ms ?? 0)} ms · {n.stats.errors ?? 0} errors ·{" "}
-          {f(n.stats.ratePerMin ?? 0)}/min
-        </p>
-      )}
-      {n.type === "service" && <Runtime service={n.label} />}
-      {ctx && (
-        <>
-          <p className="muted">
-            Java {ctx.app.javaVersion} · Boot {ctx.app.springBootVersion} · profiles{" "}
-            {ctx.profiles.active.length ? ctx.profiles.active.join(", ") : "(default)"}
+    <div className="flex flex-col gap-4">
+      <header className="min-w-0">
+        <div className="text-[0.6875rem] font-semibold tracking-widest text-muted-foreground uppercase">{TYPE_LABEL[n.type]}</div>
+        <h3 className="mt-0.5 truncate font-mono text-sm font-semibold" title={n.label}>{n.label}</h3>
+        {ctx && (
+          <p className="mt-1 text-xs text-muted-foreground">
+            Java {ctx.app.javaVersion} · Boot {ctx.app.springBootVersion ?? "?"} · {ctx.profiles.active.length ? ctx.profiles.active.join(", ") : "default profile"}
           </p>
-          <h4>Endpoints ({ctx.mappings.length})</h4>
-          <table className="ops">
-            <tbody>
-              {[...ctx.mappings]
-                .sort((a, b) => a.patterns[0].localeCompare(b.patterns[0]) || a.methods.join().localeCompare(b.methods.join()))
-                .map((m, i) => {
-                  const calls = callsTo(m, n.stats.routes ?? {});
-                  return (
-                    <tr key={i} className={calls ? "" : "muted"}>
-                      <td className="mono">
-                        {(m.methods.join(",") || "ANY").padEnd(6)} {m.patterns.join(", ")}
-                        <div className="muted">→ {m.handler.split(".").pop()}</div>
-                      </td>
-                      <td className="num">{calls ? `${calls}×` : "not called"}</td>
-                    </tr>
-                  );
-                })}
-            </tbody>
-          </table>
-          <h4>Application beans</h4>
-          <ul className="plain mono">
-            {ctx.beans.filter((b) => b.kind === "application").map((b) => (
-              <li key={b.name}>{b.name} <span className="muted">{b.type?.split(".").pop()}</span></li>
-            ))}
-          </ul>
-        </>
+        )}
+      </header>
+
+      {tiles.length > 0 && (
+        <dl className="grid grid-cols-2 gap-px overflow-hidden border bg-border">
+          {tiles.map((t) => (
+            <div key={t.label} className="bg-card px-3 py-2">
+              <dt className="text-[0.625rem] font-semibold tracking-widest text-muted-foreground uppercase">{t.label}</dt>
+              <dd className={cn("mt-0.5 text-base font-semibold tabular-nums", t.bad && "text-destructive")}>{t.value}</dd>
+            </div>
+          ))}
+        </dl>
       )}
-      {outgoing.length > 0 && <h4>Calls out</h4>}
-      {outgoing.map((e) => <EdgeDetail key={e.to + e.type} e={e} other={label(e.to)} />)}
-      {incoming.length > 0 && <h4>Called by</h4>}
-      {incoming.map((e) => <EdgeDetail key={e.from + e.type} e={e} other={label(e.from)} />)}
+
+      {n.type === "service" && (
+        <Section title="Runtime" defaultOpen={false}>
+          <Runtime service={n.label} />
+        </Section>
+      )}
+
+      {ctx && (
+        <Section title="Endpoints" count={ctx.mappings.length}>
+          <Capped items={[...ctx.mappings].sort((a, b) => (callsFor(b, n.stats.routes) - callsFor(a, n.stats.routes)) || a.patterns[0].localeCompare(b.patterns[0]))}>
+            {(m) => {
+              const calls = callsFor(m, n.stats.routes);
+              return (
+                <div className="flex items-start gap-2 py-1.5">
+                  <MethodBadge method={m.methods[0] ?? "ANY"} className="mt-px" />
+                  <div className="min-w-0 flex-1">
+                    <div className="font-mono text-xs break-all">{m.patterns.join(", ")}</div>
+                    <div className="truncate text-[0.6875rem] text-muted-foreground" title={m.handler}>{m.handler.split(".").pop()}</div>
+                  </div>
+                  <span className={cn("shrink-0 text-xs tabular-nums", calls ? "" : "text-muted-foreground")}>{calls ? `${calls}×` : "not called"}</span>
+                </div>
+              );
+            }}
+          </Capped>
+        </Section>
+      )}
+
+      {ctx && (
+        <Section title="Application beans" count={ctx.beans.filter((b) => b.kind === "application").length} defaultOpen={false}>
+          <Capped items={ctx.beans.filter((b) => b.kind === "application")}>
+            {(b) => (
+              <div className="flex items-baseline justify-between gap-2 py-1 text-xs">
+                <span className="truncate font-mono">{b.name}</span>
+                <span className="shrink-0 truncate text-[0.6875rem] text-muted-foreground">{b.type?.split(".").pop()}</span>
+              </div>
+            )}
+          </Capped>
+        </Section>
+      )}
+
+      {outgoing.length > 0 && (
+        <Section title="Calls out" count={outgoing.length}>
+          {outgoing.map((e) => <EdgeRow key={e.to + e.type} e={e} other={label(e.to)} />)}
+        </Section>
+      )}
+      {incoming.length > 0 && (
+        <Section title="Called by" count={incoming.length}>
+          {incoming.map((e) => <EdgeRow key={e.from + e.type} e={e} other={label(e.from)} />)}
+        </Section>
+      )}
+    </div>
+  );
+}
+
+function tilesFor(n: Placed, incoming: GraphEdge[]): { label: string; value: string; bad?: boolean }[] {
+  if (n.type === "service") {
+    const s = n.stats;
+    return [
+      { label: "Requests", value: String(s.requests ?? 0) },
+      { label: "p95", value: `${f(s.p95Ms ?? 0)} ms` },
+      { label: "Errors", value: String(s.errors ?? 0), bad: !!s.errors },
+      { label: "Per minute", value: f(s.ratePerMin ?? 0) },
+    ];
+  }
+  if (incoming.length === 0) return [];
+  const count = incoming.reduce((t, e) => t + e.count, 0);
+  const errors = incoming.reduce((t, e) => t + e.errors, 0);
+  const p95 = Math.max(...incoming.map((e) => e.p95Ms));
+  return [
+    { label: "Calls", value: String(count) },
+    { label: "p95", value: `${f(p95)} ms` },
+    { label: "Errors", value: String(errors), bad: errors > 0 },
+  ];
+}
+
+function Section({ title, count, defaultOpen = true, children }: { title: string; count?: number; defaultOpen?: boolean; children: ReactNode }) {
+  const [open, setOpen] = useState(defaultOpen);
+  return (
+    <section className="border-t pt-3">
+      <button type="button" onClick={() => setOpen(!open)} aria-expanded={open}
+        className="flex w-full items-center justify-between gap-2 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring/40">
+        <span className="text-[0.6875rem] font-semibold tracking-widest text-muted-foreground uppercase">
+          {title}{count != null && <span className="ml-1.5 tabular-nums">{count}</span>}
+        </span>
+        <CaretDownIcon className={cn("size-3.5 text-muted-foreground transition-transform", open && "rotate-180")} />
+      </button>
+      {open && <div className="mt-2">{children}</div>}
+    </section>
+  );
+}
+
+function Capped<T>({ items, children }: { items: T[]; children: (item: T) => ReactNode }) {
+  const [all, setAll] = useState(false);
+  const shown = all ? items : items.slice(0, CAP);
+  if (items.length === 0) return <p className="text-xs text-muted-foreground">None.</p>;
+  return (
+    <div className="divide-y">
+      {shown.map((item, i) => <div key={i}>{children(item)}</div>)}
+      {items.length > CAP && (
+        <button type="button" onClick={() => setAll(!all)} className="pt-2 text-xs font-medium text-primary hover:underline">
+          {all ? "Show fewer" : `Show all ${items.length}`}
+        </button>
+      )}
+    </div>
+  );
+}
+
+function EdgeRow({ e, other }: { e: GraphEdge; other: string }) {
+  const [open, setOpen] = useState(false);
+  const alert = e.errors > 0 || poolAlert(e.pool);
+  return (
+    <div className="border-b last:border-b-0">
+      <button type="button" onClick={() => setOpen(!open)} aria-expanded={open}
+        className="flex w-full items-center gap-2 py-2 text-left outline-none focus-visible:bg-muted">
+        <div className="min-w-0 flex-1">
+          <div className="truncate text-xs font-medium">{other}</div>
+          <div className="text-[0.6875rem] text-muted-foreground tabular-nums">
+            {e.count} · p50 {f(e.p50Ms)} ms · p95 {f(e.p95Ms)} ms
+            {e.background > 0 && ` · ${e.background} outside requests`}
+          </div>
+        </div>
+        {e.errors > 0 && <Badge variant="destructive">{e.errors} err</Badge>}
+        {poolAlert(e.pool) && <Badge variant="destructive">pool</Badge>}
+        <CaretDownIcon className={cn("size-3.5 shrink-0 text-muted-foreground transition-transform", open && "rotate-180")} />
+      </button>
+      {open && (
+        <div className="space-y-2 pb-3 text-xs">
+          {e.pool && (
+            <p className={cn("text-[0.6875rem]", alert ? "text-destructive" : "text-muted-foreground")}>
+              Connection pool {e.pool.name}: {e.pool.used ?? "?"}/{e.pool.max ?? "?"} in use · peak {e.pool.usedPeak ?? "?"}
+              {e.pool.pendingPeak ? ` · up to ${e.pool.pendingPeak} waited for a connection` : " · nobody waited"}
+            </p>
+          )}
+          {e.top.length > 0 && (
+            <ul className="divide-y rounded-none border">
+              {e.top.slice(0, 5).map((o) => (
+                <li key={o.operation} className="flex items-center gap-2 px-2 py-1.5">
+                  <span className="min-w-0 flex-1 truncate font-mono text-[0.6875rem]" title={o.operation}>{o.operation}</span>
+                  <span className="tabular-nums text-muted-foreground">{o.count}×</span>
+                  <span className="w-20 text-right tabular-nums text-muted-foreground">p95 {f(o.p95Ms)} ms</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
     </div>
   );
 }
 
 /** Observed calls for a registered mapping, from the app's own server spans ("METHOD route" → count). */
-function callsTo(m: SpringContext["mappings"][number], routes: Record<string, number>): number {
+function callsFor(m: SpringContext["mappings"][number], routes: Record<string, number> | undefined): number {
   let n = 0;
-  for (const [op, count] of Object.entries(routes)) {
+  for (const [op, count] of Object.entries(routes ?? {})) {
     const [verb, route] = op.split(" ");
     if (m.patterns.includes(route) && (m.methods.length === 0 || m.methods.includes(verb))) n += count;
   }
   return n;
-}
-
-function EdgeDetail({ e, other }: { e: GraphEdge; other: string }) {
-  return (
-    <div className="edgeDetail">
-      <div>
-        <strong>{other}</strong> · {e.count} · p50 {f(e.p50Ms)} ms · p95 {f(e.p95Ms)} ms
-        {e.errors > 0 && <span className="tag errtag">{e.errors} errors</span>}
-        {e.background > 0 && <span className="tag">{e.background} outside requests</span>}
-      </div>
-      {e.pool && (
-        <div className={poolAlert(e.pool) ? "poolLine warn" : "poolLine"}>
-          Connection pool {e.pool.name}: {e.pool.used ?? "?"}/{e.pool.max ?? "?"} in use now · peak {e.pool.usedPeak ?? "?"}
-          {e.pool.pendingPeak ? ` · up to ${e.pool.pendingPeak} requests waited for a connection` : " · nobody waited"}
-        </div>
-      )}
-      <table className="ops">
-        <tbody>
-          {e.top.map((o) => (
-            <tr key={o.operation}>
-              <td className="mono">{o.operation}</td>
-              <td className="num">{o.count}×</td>
-              <td className="num">p95 {f(o.p95Ms)} ms</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  );
 }

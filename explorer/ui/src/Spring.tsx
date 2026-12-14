@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { Input } from "@/components/ui/input";
-import { NativeSelect } from "@/components/native-select";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import type { SpringContext } from "./api.ts";
 import { BeanGraph } from "./BeanGraph.tsx";
 
@@ -51,13 +51,12 @@ export function Spring({ spring }: SpringProps) {
       <div className="spring-header">
         <div className="app-selector">
           {apps.length > 1 && (
-            <NativeSelect value={appName ?? ""} onChange={(e) => setAppName(e.target.value || null)}>
-              {apps.map((a) => (
-                <option key={a.app.name} value={a.app.name}>
-                  {a.app.name}
-                </option>
-              ))}
-            </NativeSelect>
+            <Select value={selectedApp.app.name} onValueChange={(v) => setAppName(v ?? null)} clearable={false}>
+              <SelectTrigger size="sm" className="w-56" aria-label="Application"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                {apps.map((a) => <SelectItem key={a.app.name} value={a.app.name}>{a.app.name}</SelectItem>)}
+              </SelectContent>
+            </Select>
           )}
         </div>
       </div>

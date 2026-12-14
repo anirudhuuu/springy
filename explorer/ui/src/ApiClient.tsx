@@ -7,7 +7,6 @@ import {
   parseOpenApi, pathVariables, prettyBody, toCurl, urlFor, METHODS, type DraftRequest, type Endpoint,
 } from "./endpoints.ts";
 import { MethodBadge, StatusBadge } from "@/components/method-badge";
-import { NativeSelect } from "@/components/native-select";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -200,9 +199,12 @@ export function ApiClient({ spring, traces, onOpenTrace }: ApiClientProps) {
             </p>
           </div>
           {apps.length > 1 && (
-            <NativeSelect value={name} onChange={(e) => setAppName(e.target.value)} aria-label="Application" className="w-full">
-              {apps.map((a) => <option key={a.app.name} value={a.app.name}>{a.app.name}</option>)}
-            </NativeSelect>
+            <Select value={name} onValueChange={(v) => v && setAppName(v)} clearable={false}>
+              <SelectTrigger aria-label="Application" className="w-full"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                {apps.map((a) => <SelectItem key={a.app.name} value={a.app.name}>{a.app.name}</SelectItem>)}
+              </SelectContent>
+            </Select>
           )}
           <div className="flex items-center gap-2 border-b border-input focus-within:border-ring">
             <MagnifyingGlassIcon className="size-3.5 shrink-0 text-muted-foreground" />

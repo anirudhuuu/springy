@@ -9,7 +9,7 @@ import { Compare } from "./Compare.tsx";
 import { ApiClient } from "./ApiClient.tsx";
 import { Button } from "@/components/ui/button";
 import { Chip } from "@/components/ui/chip";
-import { NativeSelect } from "@/components/native-select";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { SoundToggle, UiSounds } from "@/components/sound-toggle";
 import { ThemeToggle } from "@/components/theme-switcher";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -182,14 +182,16 @@ export function App() {
               <div className="mb-3 flex items-center gap-3">
                 <label className="flex items-center gap-2 text-xs text-muted-foreground">
                   Compare with
-                  <NativeSelect value="" disabled={candidates.length === 0} onChange={(e) => e.target.value && setCompare(e.target.value)}>
-                    <option value="">{candidates.length ? "another request to this endpoint…" : "no other request to this endpoint yet"}</option>
-                    {candidates.map((t) => (
-                      <option key={t.traceId} value={t.traceId}>
-                        {clock(t)} · {t.durationMillis.toFixed(0)} ms · {t.status ?? "?"}
-                      </option>
-                    ))}
-                  </NativeSelect>
+                  <Select value={null} onValueChange={(v) => v && setCompare(v)} disabled={candidates.length === 0} clearable={false}>
+                    <SelectTrigger size="sm" className="w-80" aria-label="Compare with"><SelectValue placeholder={candidates.length ? "another request to this endpoint…" : "no other request to this endpoint yet"} /></SelectTrigger>
+                    <SelectContent>
+                      {candidates.map((t) => (
+                        <SelectItem key={t.traceId} value={t.traceId}>
+                          {clock(t)} · {t.durationMillis.toFixed(0)} ms · {t.status ?? "?"}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
                 </label>
                 {fastest && current && fastest.durationMillis < current.durationMillis && (
                   <Button variant="outline" size="xs" onClick={() => setCompare(fastest.traceId)}>Compare with the fastest ({fastest.durationMillis.toFixed(0)} ms)</Button>
