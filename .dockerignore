@@ -1,0 +1,9 @@
+.git
+**/node_modules
+**/target
+apps
+docs
+example
+explorer/agent-notes
+explorer/agent-extension
+**/dist

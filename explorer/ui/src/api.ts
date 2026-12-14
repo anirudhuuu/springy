@@ -47,6 +47,8 @@ export interface SendResult {
 }
 
 export interface ReceiverStats {
+  /** True when the receiver is a read-only public demo. */
+  demo?: boolean;
   requestsDroppedQueueFull: number;
   spansEvicted: number;
   spansStored: number;

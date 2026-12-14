@@ -81,12 +81,13 @@ public final class ReceiverMain {
         if (config.dataDir() != null) {
             long t0 = System.nanoTime();
             journal = new Journal(Path.of(config.dataDir()), 16L << 20, config.maxDiskMb() << 20);
-            journal.expireOlderThan(System.currentTimeMillis() - config.retentionMinutes() * 60_000L);
+            if (!config.demo()) journal.expireOlderThan(System.currentTimeMillis() - config.retentionMinutes() * 60_000L);
             int lines = journal.replay(processor, stats);
             if (config.retentionMinutes() > 0) expireOld();
             log.info(String.format("restored %d records (%d traces) from %s in %d ms", lines, store.traceCount(),
                     config.dataDir(), (System.nanoTime() - t0) / 1_000_000));
-            processor.journal = journal;
+            // A demo only reads its recording: nothing is written back to it.
+            if (!config.demo()) processor.journal = journal;
         }
         Thread worker = new Thread(processor, "springy-processor");
         worker.setDaemon(true);
@@ -98,7 +99,7 @@ public final class ReceiverMain {
                 return t;
             }).scheduleAtFixedRate(this::expireOld, 30, 30, java.util.concurrent.TimeUnit.SECONDS);
         }
-        if (journal != null) {
+        if (journal != null && !config.demo()) {
             Executors.newSingleThreadScheduledExecutor(r -> {
                 Thread t = new Thread(r, "springy-journal-flush");
                 t.setDaemon(true);
@@ -133,6 +134,7 @@ public final class ReceiverMain {
 
     private void ingest(HttpExchange ex) throws IOException {
         try (ex) {
+            if (config.demo()) { send(ex, 403, "text/plain", "read-only demo: nothing is recorded here"); return; }
             if (!"POST".equals(ex.getRequestMethod())) { send(ex, 405, "text/plain", "POST only"); return; }
             Envelope.Signal signal = switch (ex.getRequestURI().getPath()) {
                 case "/v1/traces" -> Envelope.Signal.TRACES;
@@ -212,6 +214,8 @@ public final class ReceiverMain {
                     out.add(m);
                 }
                 sendJson(ex, 200, out);
+            } else if ((path.equals("/api/traces") || path.equals("/api/data")) && method.equals("DELETE") && config.demo()) {
+                send(ex, 403, "text/plain", "read-only demo: the recording is kept as it was published");
             } else if (path.equals("/api/traces") && method.equals("DELETE")) {
                 store.clear();
                 if (journal != null) { // traces must not come back after a restart; keep metadata
@@ -256,6 +260,7 @@ public final class ReceiverMain {
 
     private void send(HttpExchange ex) throws IOException {
         try {
+            if (config.demo()) { send(ex, 404, "text/plain", "not available in the read-only demo"); ex.close(); return; }
             if (!hostAllowed(ex)) { send(ex, 403, "text/plain", "host not allowed"); ex.close(); return; }
             if (!"POST".equals(ex.getRequestMethod())) { send(ex, 405, "text/plain", "POST only"); ex.close(); return; }
             // A JSON body forces a CORS preflight, and a browser page on another origin never passes it.
@@ -325,6 +330,7 @@ public final class ReceiverMain {
 
     /** DNS-rebinding guard: a web page in the user's browser must not be able to read local telemetry. */
     private boolean hostAllowed(HttpExchange ex) {
+        if (config.demo()) return true; // a public read-only demo: there is no local telemetry to protect
         String host = Optional.ofNullable(ex.getRequestHeaders().getFirst("Host")).orElse("").toLowerCase();
         int colon = host.lastIndexOf(':');
         if (colon > 0 && !host.endsWith("]")) host = host.substring(0, colon);
@@ -347,6 +353,7 @@ public final class ReceiverMain {
         m.put("spansExpired", stats.spansExpired.get());
         m.put("gcEvents", stats.gcEvents.get());
         m.put("persistence", config.dataDir() == null ? "off" : config.dataDir());
+        m.put("demo", config.demo());
         m.put("journalLinesRestored", stats.journalLinesRestored.get());
         try { m.put("journalDiskBytes", journal == null ? 0 : journal.diskBytes()); } catch (IOException e) { m.put("journalDiskBytes", -1); }
         m.put("requestsAccepted", stats.requestsAccepted.get());

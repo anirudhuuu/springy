@@ -51,9 +51,12 @@ type ArchEdge = Edge<ArchEdgeData, "arch">;
 const nodeTypes = { arch: ArchNodeView };
 const edgeTypes = { arch: ArchEdgeView };
 
-export function Architecture(props: { spring: Record<string, SpringContext[]> }) {
+export function Architecture(props: { spring: Record<string, SpringContext[]>; demo?: boolean }) {
   const [graph, setGraph] = useState<Graph | null>(null);
-  const [minutes, setMinutes] = useState(15);
+  // A demo shows its whole recording, which may be older than any live window.
+  const [picked, setPicked] = useState<number | null>(null);
+  const minutes = picked ?? (props.demo ? 0 : 15);
+  const setMinutes = (m: number) => setPicked(m);
   const [app, setApp] = useState("");
   const [selected, setSelectedState] = useState<string | null>(
     () => new URLSearchParams(location.hash.slice(1)).get("node"),

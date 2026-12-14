@@ -143,7 +143,7 @@ export function App() {
         <div className="max-w-full overflow-x-auto">
         <Tabs value={view} onValueChange={(v) => setView(v as View)}>
           <TabsList variant="line" aria-label="Views">
-            {VIEWS.map((v) => (
+            {(stats?.demo ? VIEWS.filter((v) => v.id !== "api") : VIEWS).map((v) => (
               <TabsTrigger key={v.id} value={v.id}>{v.label}</TabsTrigger>
             ))}
           </TabsList>
@@ -166,17 +166,30 @@ export function App() {
             {stats.requestsDroppedQueueFull} batches dropped
           </span>
         )}
-        <Button variant="outline" size="xs" onClick={() => api.clear().then(() => setSelected(null))}>Clear</Button>
+        {stats?.demo ? (
+          <span className="rounded-sm border px-2 py-0.5 text-[0.6875rem] font-semibold tracking-widest uppercase">Read-only demo</span>
+        ) : (
+          <Button variant="outline" size="xs" onClick={() => api.clear().then(() => setSelected(null))}>Clear</Button>
+        )}
         <SoundToggle labelClassName="hidden lg:inline" />
         <ThemeToggle />
       </header>
+      {stats?.demo && (
+        <p className="border-b bg-card px-4 py-2 text-xs text-muted-foreground">
+          A recorded session from Springy's example app, published as it was. Nothing here is live: the API Client,
+          clearing and new recordings are off.{" "}
+          <a className="underline underline-offset-2 hover:text-foreground" href="https://github.com/anirudhuuu/springy/blob/main/docs/WALKTHROUGH.md">
+            Read the walkthrough
+          </a>
+        </p>
+      )}
       <Suspense fallback={<div className="flex-1" />}>
         {apiOpened && (
           <div className={view === "api" ? "flex min-h-0 flex-1 flex-col" : "hidden"}>
             <ApiClient spring={spring} traces={traces} onOpenTrace={openTrace} />
           </div>
         )}
-        {view === "architecture" && <Architecture spring={spring} />}
+        {view === "architecture" && <Architecture spring={spring} demo={!!stats?.demo} />}
         {view === "spring" && <Spring spring={spring} />}
       </Suspense>
       {view === "requests" && (
