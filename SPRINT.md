@@ -48,13 +48,17 @@
 
 ## Phase 2: Security & transactions (Build next)
 
-- [ ] **4. Security filter visualization**
+- [x] **4. Security filter visualization** (done, see git log)
   - New detail panel: show filter chain execution for 401/403 responses
   - Display which filter rejected the request and why
   - Show SecurityContext and Principal information
+  - ✅ Extension records one span per request for the whole filter chain, with each filter's own time, exception and status
+  - ✅ 403: names the denying filter, the URL rule (`/api/admin/** requires ROLE_ADMIN`) and the request's roles; 401: names the filter that answered
+  - ✅ Flags when the `/error` page was denied too; names the slowest filter when authentication is slow
+  - ✅ Privacy: no user name, credentials or exception messages recorded
+  - Limits: Spring Security 6.x servlet apps; no method security, OAuth2 or WebFlux
   - **Why:** Debug auth issues without adding logs
-  - **Est. effort:** 1.5 days
-  - **Status:** Not started
+  - **Status:** ✅ Verified on App B (Gate 5 section g); overhead re-measured in Gate 7
 
 - [ ] **5. Transaction lifecycle explorer**
   - Show transaction begin → INSERT/UPDATE/DELETE → commit/rollback

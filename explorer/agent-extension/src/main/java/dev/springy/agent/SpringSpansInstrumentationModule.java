@@ -26,7 +26,8 @@ public class SpringSpansInstrumentationModule extends InstrumentationModule {
 
     @Override
     public List<TypeInstrumentation> typeInstrumentations() {
-        return List.of(new TransactionInterceptorInstrumentation(), new TxManagerInstrumentation(), new ServiceInstrumentation());
+        return List.of(new TransactionInterceptorInstrumentation(), new TxManagerInstrumentation(), new ServiceInstrumentation(),
+                new SecurityFilterChainInstrumentation());
     }
 
     // ---------------------------------------------------------------- @Transactional boundary
@@ -143,6 +144,40 @@ public class SpringSpansInstrumentationModule extends InstrumentationModule {
             Object cb = System.getProperties().get("springy.spanStart");
             return cb instanceof java.util.function.Function
                     ? ((java.util.function.Function<Object[], Object>) cb).apply(new Object[] {"service", null, origin})
+                    : null;
+        }
+
+        @Advice.OnMethodExit(onThrowable = Throwable.class, suppress = Throwable.class)
+        public static void exit(@Advice.Enter Object token, @Advice.Thrown Throwable thrown) {
+            Object cb = System.getProperties().get("springy.spanEnd");
+            if (token != null && cb instanceof java.util.function.BiConsumer) {
+                ((java.util.function.BiConsumer<Object, Object>) cb).accept(token, thrown);
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------- Spring Security filter chain
+
+    public static class SecurityFilterChainInstrumentation implements TypeInstrumentation {
+        @Override
+        public ElementMatcher<TypeDescription> typeMatcher() {
+            return named("org.springframework.security.web.FilterChainProxy$VirtualFilterChain");
+        }
+
+        @Override
+        public void transform(TypeTransformer t) {
+            t.applyAdviceToMethod(named("doFilter").and(takesArguments(2)),
+                    SpringSpansInstrumentationModule.class.getName() + "$SecurityFilterAdvice");
+        }
+    }
+
+    @SuppressWarnings({"unused", "unchecked"})
+    public static class SecurityFilterAdvice {
+        @Advice.OnMethodEnter(suppress = Throwable.class)
+        public static Object enter(@Advice.This Object chain, @Advice.Argument(0) Object request, @Advice.Argument(1) Object response) {
+            Object cb = System.getProperties().get("springy.spanStart");
+            return cb instanceof java.util.function.Function
+                    ? ((java.util.function.Function<Object[], Object>) cb).apply(new Object[] {"securityFilter", chain, response, request})
                     : null;
         }
 

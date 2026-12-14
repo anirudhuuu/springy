@@ -34,6 +34,10 @@ public class ShopController {
         return p == null ? ResponseEntity.notFound().build() : ResponseEntity.ok(p);
     }
 
+    /** Needs ROLE_ADMIN (see SecurityConfig): the demo for a 403. */
+    @GetMapping("/admin/report")
+    public Map<String, Object> adminReport() { return Map.of("ok", true); }
+
     @PostMapping("/orders")
     public ResponseEntity<Map<String, Object>> order(@Valid @RequestBody OrderRequest req, Principal user) {
         ShopOrder o = orders.place(req.sku(), req.quantity(), user.getName());

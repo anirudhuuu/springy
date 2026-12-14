@@ -3,7 +3,8 @@
 See how your Spring Boot app actually runs. Attach a Java agent, use your app normally, and open a local page that shows:
 
 - **Architecture:** the app, its database and the services it called, drawn only from real traffic. Click a box to see its endpoints, beans, profiles and versions.
-- **Requests:** every request as a waterfall, with a one-sentence answer to "why was this slow?" (slow SQL, a slow downstream service, or a GC pause).
+- **Requests:** every request as a waterfall, with a one-sentence answer to "why was this slow?" (slow SQL, a slow downstream service, or a GC pause). Repeated SELECTs are flagged as a possible N+1. A 401 or 403 shows the Spring Security filter chain: which filter said no, which rule applied, and what roles the request had.
+- **Spring:** the app's beans, HTTP endpoints, profiles and versions, plus a bean dependency graph (controller to service to repository, with proxies marked).
 
 No code changes, no account, nothing leaves your machine.
 
@@ -92,6 +93,8 @@ Set these as environment variables before `springy start`.
 | `SPRINGY_MAX_DISK_MB` | 512 | Cap for recordings on disk |
 | `SPRINGY_MAX_TRACES_PER_SECOND` | 50 | Under heavy traffic, new traces are capped at this rate (agent side) |
 | `SPRINGY_HOME` | `~/.springy` | Where the CLI keeps its log and pid file |
+| `SPRINGY_SECURITY_SPANS` | on | Set to `false` (in the app's environment) to stop recording the Spring Security filter chain |
+| `SPRINGY_SERVICE_SPANS` | on | Set to `false` to stop recording `@Service` method spans |
 
 Delete everything the explorer holds: `curl -X DELETE http://127.0.0.1:47318/api/data`.
 
@@ -99,6 +102,7 @@ Delete everything the explorer holds: `curl -X DELETE http://127.0.0.1:47318/api
 
 - The explorer listens on 127.0.0.1 only, and rejects requests with an unexpected Host header.
 - SQL parameter values, tokens, passwords, cookies, emails, card-like numbers and message text are masked before storage.
+- The Security view records filter names, timings, the denying rule and role names. It never records the user's name, credentials or exception messages.
 - Nothing is written to disk unless you set `SPRINGY_DATA_DIR`.
 - If the explorer is down or flooded, your app keeps running normally; telemetry is dropped, not queued without bound.
 

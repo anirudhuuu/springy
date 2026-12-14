@@ -1,3 +1,5 @@
+import { analyzeSecurity, type SecurityFilter, type SecurityView } from "./security.ts";
+
 // Pure trace analysis: tree building, self-time, categories and a plain-language explanation.
 // No React here, so it runs in tests and in the CLI (`node src/explain-cli.ts`).
 
@@ -56,6 +58,7 @@ export type Category =
   | "orm"
   | "service"
   | "transaction"
+  | "security"
   | "database"
   | "db-connection"
   | "http-client"
@@ -69,6 +72,7 @@ export const CATEGORY_LABEL: Record<Category, string> = {
   repository: "Repository",
   orm: "Hibernate",
   transaction: "Transaction",
+  security: "Security",
   database: "Database",
   "db-connection": "DB connection",
   "http-client": "Downstream HTTP",
@@ -96,6 +100,7 @@ export function categorize(s: Span): Category {
   const a = s.attributes;
   if (a["springy.kind"] === "service") return "service";
   if (a["springy.kind"] === "transaction") return "transaction";
+  if (a["springy.kind"] === "security") return "security";
   const db = a["db.system"] ?? a["db.system.name"];
   const sql = (a["db.query.text"] ?? a["db.statement"]) as string | undefined;
   if (db) return sql && sql.trim() ? "database" : "db-connection";
@@ -305,9 +310,18 @@ export function findFailure(rows: Node[]): Failure | null {
   return { where: best.label, service: best.span.serviceName, ...rc };
 }
 
+/** The security chain is one span, so name the slowest filter inside it. */
+function securityHotspot(n: Node): string {
+  const top = analyzeSecurity([n.span])?.filters.reduce<SecurityFilter | null>((b, f) => (!b || f.selfMs > b.selfMs ? f : b), null);
+  return top
+    ? `Spring Security: ${top.name} took ${fmt(top.selfMs)} ms in its own work (the whole filter chain took ${fmt(n.durationMs)} ms)`
+    : `Spring Security: the filter chain took ${fmt(n.durationMs)} ms`;
+}
+
 export interface Explanation {
   failure: Failure | null;
   findings: Finding[];
+  security: SecurityView | null;
   sql: SqlStats;
   /** Set when the request failed after writing to the database: we cannot see whether it was rolled back. */
   rollbackUnknown: boolean;
@@ -345,7 +359,7 @@ export function gcImpact(pauses: GcPause[], rootService: string, startNs: number
 export function explain(spans: Span[], gcPauses: GcPause[] = []): Explanation {
   const roots = buildTree(spans);
   const rows = flatten(roots);
-  if (rows.length === 0) return { failure: null, findings: [], sql: { count: 0, totalMs: 0, groups: [] }, rollbackUnknown: false, totalMs: 0, hotspot: null, hotspotShare: 0, byCategory: [], sentence: "No spans.", gc: null };
+  if (rows.length === 0) return { failure: null, findings: [], security: null, sql: { count: 0, totalMs: 0, groups: [] }, rollbackUnknown: false, totalMs: 0, hotspot: null, hotspotShare: 0, byCategory: [], sentence: "No spans.", gc: null };
   const root = roots[0];
   const totalMs = root.durationMs;
   // Only spans inside the main request count toward its time.
@@ -361,14 +375,16 @@ export function explain(spans: Span[], gcPauses: GcPause[] = []): Explanation {
 
   const untraced = hotspot === root && hotspot.category === "http-server";
   const what = untraced
-    ? `time no traced step accounts for (${fmt(hotspot.selfMs)} ms): filters such as Spring Security, exception handling and JSON (de)serialization are not traced yet`
-    : hotspot.category === "database"
+    ? `time no traced step accounts for (${fmt(hotspot.selfMs)} ms): servlet filters, exception handling and JSON (de)serialization are not traced`
+    : hotspot.category === "security"
+      ? securityHotspot(hotspot)
+      : hotspot.category === "database"
       ? `the database: ${hotspot.label} took ${fmt(hotspot.selfMs)} ms`
       : hotspot.category === "http-client"
         ? `a downstream call: ${hotspot.label} took ${fmt(hotspot.selfMs)} ms`
         : `${CATEGORY_LABEL[hotspot.category].toLowerCase()} code: ${hotspot.label} spent ${fmt(hotspot.selfMs)} ms in its own work`;
   const sentence = untraced
-    ? `${pct >= 40 ? "Most" : `${pct}%`} of this ${fmt(totalMs)} ms request (${fmt(hotspot.selfMs)} ms${pct >= 40 ? `, ${pct}%` : ""}) is not covered by any traced step: likely Spring Security filters, exception handling or JSON (de)serialization, which are not traced yet.`
+    ? `${pct >= 40 ? "Most" : `${pct}%`} of this ${fmt(totalMs)} ms request (${fmt(hotspot.selfMs)} ms${pct >= 40 ? `, ${pct}%` : ""}) is not covered by any traced step: likely servlet filters, exception handling or JSON (de)serialization, which are not traced.`
     : pct >= 40
       ? `Most of this ${fmt(totalMs)} ms request was spent in ${what} (${pct}%).`
       : `No single step dominates this ${fmt(totalMs)} ms request; the largest is ${what} (${pct}%).`;
@@ -384,5 +400,7 @@ export function explain(spans: Span[], gcPauses: GcPause[] = []): Explanation {
     : "";
   const gc = gcImpact(gcPauses, root.span.serviceName, root.span.startNanos, root.span.endNanos, totalMs);
   const body = gc && gc.share >= GC_LEAD_SHARE ? `${gc.message} Apart from that: ${sentence}` : sentence;
-  return { sentence: lead + body, failure, findings, sql: sqlStats(inRequest), rollbackUnknown, totalMs, hotspot, hotspotShare, byCategory, gc };
+  const security = analyzeSecurity(spans);
+  const rejected = security?.sentence && [401, 403].includes(Number(status));
+  return { sentence: rejected ? security.sentence! : lead + body, failure, findings, security, sql: sqlStats(inRequest), rollbackUnknown, totalMs, hotspot, hotspotShare, byCategory, gc };
 }

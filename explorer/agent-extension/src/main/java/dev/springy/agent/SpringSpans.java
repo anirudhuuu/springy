@@ -61,6 +61,7 @@ public final class SpringSpans {
     /** args: [kind, target, detail] */
     private static Object begin(Object[] args) throws Exception {
         String kind = (String) args[0];
+        if (kind.equals("securityFilter")) return SecuritySpans.begin(args[1], args[2], args[3]);
         Span span;
         switch (kind) {
             case "service" -> {
@@ -100,6 +101,10 @@ public final class SpringSpans {
     }
 
     private static void finish(Object token, Throwable thrown) {
+        if (token instanceof SecuritySpans.Token st) {
+            SecuritySpans.end(st, thrown);
+            return;
+        }
         if (!(token instanceof Object[] t) || t.length != 2) return;
         Span span = (Span) t[0];
         ((Scope) t[1]).close();

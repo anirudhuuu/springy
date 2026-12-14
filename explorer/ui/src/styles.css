@@ -193,3 +193,19 @@ tr.hot { background: #fff4e6; }
 .qfreq { margin: 0 0 12px; background: #fff; border: 1px solid var(--line); table-layout: fixed; }
 .qfreq td.sql { margin: 0; word-break: break-all; }
 .qfreq th.num, .qfreq td.num { width: 84px; }
+
+/* Spring Security panel */
+:root { --c-security: #8d5a2b; }
+.cat-security { background: var(--c-security); }
+.secpanel { margin: 0 0 10px; background: #fff; border: 1px solid var(--line); border-radius: 4px; padding: 6px 12px; }
+.secpanel.rejected { border-left: 4px solid #c92a2a; background: #fff5f5; }
+.secpanel summary { cursor: pointer; }
+.secrule, .secauth { margin: 6px 0 2px; }
+.secrule code { background: #f1f3f5; padding: 0 4px; border-radius: 3px; }
+.secchain { list-style: none; margin: 8px 0 4px; padding: 0; }
+.secfilter { display: flex; gap: 10px; align-items: center; padding: 3px 8px; margin: 0 0 3px; border: 1px solid var(--line); border-radius: 4px; background: #fff; }
+.secfilter.passed { color: #5c6470; }
+.secfilter.denied { border-color: #c92a2a; background: #fff0f0; font-weight: 600; }
+.secfilter.answered { border-color: #f08c00; background: #fff9db; }
+.secname { flex: 1; font-family: ui-monospace, Menlo, monospace; font-size: 12px; }
+.secms { font-variant-numeric: tabular-nums; color: var(--muted); }

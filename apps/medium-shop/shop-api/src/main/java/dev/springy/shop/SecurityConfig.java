@@ -18,6 +18,7 @@ public class SecurityConfig {
                 .csrf(c -> c.disable()) // stateless JSON API with HTTP Basic
                 .authorizeHttpRequests(a -> a
                         .requestMatchers(HttpMethod.GET, "/api/products").permitAll()
+                        .requestMatchers("/api/admin/**").hasRole("ADMIN")
                         .anyRequest().authenticated())
                 .httpBasic(Customizer.withDefaults())
                 .build();
@@ -27,6 +28,7 @@ public class SecurityConfig {
     @Bean
     UserDetailsService users() {
         return new InMemoryUserDetailsManager(
-                User.withUsername("alice").password("{noop}wonderland").roles("CUSTOMER").build());
+                User.withUsername("alice").password("{noop}wonderland").roles("CUSTOMER").build(),
+                User.withUsername("root").password("{noop}toor").roles("ADMIN").build());
     }
 }

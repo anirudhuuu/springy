@@ -11,7 +11,7 @@ Each gate is a script you can run. Run them from `apps/simple-catalog` with the 
 | 3 | The UI explains a slow request | `scripts/gate3.sh` plus the human test below | ✅ automated · ⏳ human test |
 | 3.5 | Onboarding on an app we didn't write; startup cost; compared with Jaeger | `tools/onboard-petclinic.sh`, `tools/startup-overhead.sh` | ✅ onboarding · ⚠️ startup cost · ⏳ human comparison |
 | 4 | The graph comes from observed traffic; things never called are absent, not red | `scripts/gate4.sh` | ✅ pass |
-| 5 | App B: 401, downstream HTTP, Redis, async, rollback, service layer | `apps/medium-shop/scripts/gate5.sh` | ✅ pass (rollback and service gaps closed by the extension) |
+| 5 | App B: 401/403 (Spring Security filter chain), downstream HTTP, Redis, async, rollback, service layer | `apps/medium-shop/scripts/gate5.sh` | ✅ pass (rollback and service gaps closed by the extension) |
 | 6 | PRD failure table as scripted scenarios on App C | `apps/large-orders/scripts/gate6.sh` | ✅ pass (6 verified, 2 skipped by design) |
 | 7 | Request overhead on App B stays small | `tools/overhead-bench.sh` | ⚠️ under load: +5% p95 after the sampler fix (was +122%) · one at a time: +5 ms p95 on a 3 ms endpoint, decision pending |
 | 8 | Privacy: no secrets stored, loopback only, retention, delete-all | `scripts/gate8.sh` | ✅ pass (found and fixed a real leak) |
@@ -91,7 +91,7 @@ All with the **stock agent** (plus our metadata extension). No custom Spring ins
 
 | Behaviour | Seen? | Detail |
 | --- | --- | --- |
-| 401 from Spring Security | ✅ | Request recorded with route and status 401. No filter-chain detail (expected). |
+| 401 from Spring Security | ✅ | Request recorded with route and status 401. Filter-chain detail was added later: see Gate 5c. |
 | Downstream HTTP | ✅ | `shop-api` client span → `inventory` server span in **one trace**. The graph resolves it as app → app, and the 409 marks the edge as an error. |
 | Redis cache | ✅ | Miss: `GET`, SQL, `SET`. Hit: `GET` only. Key values are hidden. |
 | `@Async` | ✅ | The audit `INSERT` stays in the request's trace. |
@@ -121,7 +121,28 @@ Gate 5 found the first holes the stock agent can't fill, so this is the plan's f
 
 Startup cost on App A with the bigger extension: +2.9 s over no agent, the same as before. App A Gates 1, 1.5, 3 and 4 still pass.
 
-Still open: Spring Security filter-chain detail (why a 401 happened). It's the next candidate if user tests ask for it.
+Spring Security filter-chain detail (why a 401 or 403 happened) was the next candidate: see Gate 5c.
+
+## Gate 5c: Spring Security filter chain (2026-12-14)
+
+`FilterChainProxy$VirtualFilterChain.doFilter` is instrumented by the extension. It records **one span per request** (`Spring Security filter chain`), not one per filter, so the waterfall stays readable. The span holds every filter's name, own time, exception and response status. Turn it off with `SPRINGY_SECURITY_SPANS=false`.
+
+What it records on a rejection: the innermost filter that refused, the matching URL rule read from Spring's authorization manager (`/api/admin/** → AuthorityAuthorizationManager[authorities=[ROLE_ADMIN]]`), and the request's roles. It does not record the user's name, credentials or exception messages (the Gate 5 script checks that the name `alice` appears nowhere in the span).
+
+| Request on App B | What the UI says |
+| --- | --- |
+| `alice` (CUSTOMER) calls `/api/admin/report` | "Denied by AuthorizationFilter: /api/admin/** requires ROLE_ADMIN. The request was authenticated with ROLE_CUSTOMER. Spring Security answered 403." |
+| No login | Same rule, "not logged in (anonymous)", 401 |
+| Wrong password | "Rejected by BasicAuthenticationFilter: credentials were sent but rejected", 401 |
+| `root` (ADMIN) | Passes. No rejection; ROLE_ADMIN shown |
+
+Also seen on real data:
+- **Error-page denial.** Spring re-runs the chain for the `/error` page. For an anonymous caller that second pass was denied too ("any request requires authentication"), which hides the real error. It is the classic "my 403 turned into a login prompt" cause, and the UI calls it out.
+- **Slow authentication.** `BasicAuthenticationFilter` took about 76 ms on every request (BCrypt password check). The explanation now names the slowest filter inside the chain instead of "Spring Security filter chain".
+
+![Security view for a 403](gates/gate5c-security-403.png)
+
+Limits: Spring Security 6.x servlet apps only (tested on Boot 3.5.7 / Security 6.5). Method security (`@PreAuthorize`), OAuth2 and WebFlux are not covered. If Spring changes the filter-chain internals, the extension records nothing rather than failing.
 
 ## Gate 6 results (2026-12-14)
 

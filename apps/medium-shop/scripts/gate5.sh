@@ -6,6 +6,8 @@
 #  d) @Async audit write stays in the same trace
 #  e) rollback: a 'Transaction rollback' span under the @Transactional boundary (extension)
 #  f) service layer: @Service method spans (extension)
+#  g) Spring Security: one span for the filter chain; a 403 names the denying filter, the rule and the user's roles;
+#     a wrong password is a 401 answered by BasicAuthenticationFilter; an ADMIN passes
 set -euo pipefail
 cd "$(dirname "$0")/.."
 SHOP=${SHOP:-http://127.0.0.1:8090}
@@ -18,6 +20,9 @@ curl -s -X DELETE "$RECEIVER/api/traces" >/dev/null
 $COMPOSE exec -T redis redis-cli FLUSHALL >/dev/null
 
 curl -s -o /dev/null "$SHOP/api/products/1"                                  # a) 401
+curl -s -o /dev/null -u alice:wrong "$SHOP/api/products/1"                   # g) 401, bad password
+curl -s -o /dev/null -u root:toor "$SHOP/api/admin/report"                   # g) 200, admin
+curl -s -o /dev/null -u $AUTH "$SHOP/api/admin/report"                       # g) 403, wrong role
 curl -s -o /dev/null -u $AUTH "$SHOP/api/products/1"                         # c) miss
 curl -s -o /dev/null -u $AUTH "$SHOP/api/products/1"                         # c) hit
 curl -s -o /dev/null -u $AUTH -X POST -H 'Content-Type: application/json' \
@@ -42,7 +47,7 @@ is_sql = lambda s: s["scope"].endswith("jdbc") and (s["attributes"].get("db.stat
 is_redis = lambda s: s["attributes"].get("db.system") == "redis"
 
 # a) 401
-if find("GET", "/api/products/{id}", 401): print("  a) 401 recorded as a failed request (route + status). Security filter-chain detail: not available (expected)")
+if find("GET", "/api/products/{id}", 401): print("  a) 401 recorded as a failed request (route + status). Filter-chain detail: see g)")
 else: fails.append("a) no 401 request recorded")
 
 # c) cache miss then hit
@@ -93,8 +98,42 @@ if failed:
     else: fails.append("f) no @Service span")
 else: fails.append("e) no 409 order")
 
+# g) Spring Security
+def sec_spans(t): return [s for s in detail(t) if s["attributes"].get("springy.kind") == "security"]
+forbidden = find("GET", "/api/admin/report", 403)
+if forbidden:
+    chains = [s for s in sec_spans(forbidden[0]) if s["attributes"].get("spring.security.dispatch") == "REQUEST"]
+    a = chains[0]["attributes"] if chains else {}
+    rule = a.get("spring.security.rule", "")
+    if (a.get("spring.security.rejected_by") == "AuthorizationFilter" and "ROLE_ADMIN" in rule
+            and a.get("spring.security.authorities") == "ROLE_CUSTOMER" and "/api/admin/**" in rule):
+        print("  g) 403: AuthorizationFilter denied; rule requires ROLE_ADMIN, user had ROLE_CUSTOMER")
+    else: fails.append(f"g) 403 not explained by the security span: {a}")
+    filters = json.loads(a.get("spring.security.filters", "[]"))
+    if len(filters) >= 5 and all("ms" in f for f in filters): print(f"  g) {len(filters)} filters recorded with their times, as one span (not {len(filters)} spans)")
+    else: fails.append("g) filter list missing")
+    if "alice" in json.dumps(a): fails.append("g) principal name leaked into the span")
+else: fails.append("g) no 403 recorded")
+bad_pw = [t for t in find("GET", "/api/products/{id}", 401) if any(s["attributes"].get("spring.security.rejected_by") == "BasicAuthenticationFilter" for s in sec_spans(t))]
+if bad_pw: print("  g) wrong password: 401 answered by BasicAuthenticationFilter")
+else: fails.append("g) bad-password 401 not attributed to BasicAuthenticationFilter")
+admin_ok = find("GET", "/api/admin/report", 200)
+if admin_ok and not any(s["attributes"].get("spring.security.rejected_by") for s in sec_spans(admin_ok[0])): print("  g) ADMIN passes: no rejection, ROLE_ADMIN recorded")
+else: fails.append("g) admin request missing or wrongly rejected")
+
 for g_ in gaps: print("  KNOWN GAP:", g_)
 if fails:
     print("FAIL: Gate 5"); [print("  -", f) for f in fails]; sys.exit(1)
 print("PASS: Gate 5" + (f", {len(gaps)} known gap(s) logged" if gaps else ""))
 PY
+
+echo "  g) what the UI says:"
+tid=$(curl -s "$RECEIVER/api/traces?limit=200" | python3 -c "
+import json,sys
+print(next(t['traceId'] for t in json.load(sys.stdin) if t['route']=='/api/admin/report' and t['status']==403))")
+(cd ../../explorer/ui && RECEIVER="$RECEIVER" node src/explain-cli.ts "$tid") | python3 -c "
+import json,sys
+e=json.load(sys.stdin)
+print('     ', e['sentence'])
+sys.exit(0 if e['security'] and e['security']['rejectedBy'] else 1)" \
+  || { echo "FAIL: Gate 5 (g: UI explanation)"; exit 1; }
