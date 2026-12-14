@@ -26,8 +26,8 @@ const STOPS: Stop[] = [
   {
     view: "architecture",
     target: '[data-tour="inspector"]',
-    title: "Click a box to see its details",
-    content: "Click test-app to see its endpoints (the addresses people call), what it calls, and the Spring objects inside it. Click a line to see how fast those calls were.",
+    title: "test-app's details",
+    content: "The right side shows test-app: its endpoints (the addresses people call), what it calls, and the Spring objects inside it. Click an arrow to see how fast those calls were.",
     placement: "left",
     skipBeacon: true,
   },

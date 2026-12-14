@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Background, BaseEdge, EdgeLabelRenderer, getBezierPath, Handle, Position, ReactFlow, type Edge, type EdgeProps, type Node, type NodeProps } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -78,6 +78,18 @@ export function Architecture(props: { spring: Record<string, SpringContext[]>; d
   }, [minutes, app]);
 
   const placed = useMemo(() => (graph ? layout(graph) : null), [graph]);
+
+  // Open on the app itself, so the side panel has something to explain. Only once: if the reader clears
+  // the selection, it stays cleared.
+  const autoPicked = useRef(false);
+  useEffect(() => {
+    if (autoPicked.current || selected || !placed) return;
+    autoPicked.current = true;
+    const app = placed.nodes.find((n) => n.type === "service");
+    if (app) setSelected(app.id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [placed, selected]);
+  const hasApp = !!placed?.nodes.some((n) => n.type === "service");
   const apps = Object.keys(props.spring);
   const sel = placed?.nodes.find((n) => n.id === selected) ?? null;
 
@@ -137,6 +149,12 @@ export function Architecture(props: { spring: Record<string, SpringContext[]>; d
             Only what was observed. Things never called are not shown; that does not mean they are broken.
           </span>
         </div>
+        {hasApp && (
+          <p className="mb-2 rounded-sm border bg-card px-3 py-2 text-xs text-muted-foreground">
+            <strong className="font-semibold text-foreground">Start here:</strong> your app (test-app) is open on the right, with its endpoints and calls.
+            Click an arrow to see how fast those calls were, or open <strong className="font-semibold text-foreground">Requests</strong> to inspect a single request.
+          </p>
+        )}
         {placed && placed.nodes.length > 0 ? (
           <div data-tour="graph" className="min-h-0 flex-1 overflow-hidden rounded-none border bg-card" role="img" aria-label="Observed architecture">
             <ReactFlow
