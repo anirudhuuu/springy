@@ -68,7 +68,11 @@ function parseFilters(json: unknown, rejectedBy: string | null, passed: boolean)
 
 export function parseRule(raw: string | null): SecurityView["rule"] {
   if (!raw) return null;
-  const pattern = /pattern='([^']+)'/.exec(raw)?.[1] ?? (raw.startsWith("any request") ? "any request" : null);
+  // Spring Security 6 names the pattern pattern='...'; Spring Security 7 (Boot 4) prints PathPattern [...].
+  const pattern =
+    /pattern='([^']+)'/.exec(raw)?.[1] ??
+    /PathPattern \[([^\]]+)\]/.exec(raw)?.[1] ??
+    (raw.startsWith("any request") ? "any request" : null);
   const auths = /authorities=\[([^\]]*)\]/.exec(raw)?.[1];
   const requires = auths ? auths.split(",").map((a) => a.trim()).filter(Boolean) : null;
   return { pattern, requires, anyAuthenticated: /AuthenticatedAuthorizationManager/.test(raw), raw };

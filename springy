@@ -65,12 +65,18 @@ check_artifacts() {
 
 running() { curl -sf -o /dev/null "$URL/api/stats"; }
 
+# Is something listening on the port? lsof where it exists, else a plain TCP connect.
+port_in_use() {
+  if command -v lsof >/dev/null 2>&1; then lsof -nP -iTCP:"$PORT" -sTCP:LISTEN >/dev/null 2>&1
+  else (exec 3<>"/dev/tcp/127.0.0.1/$PORT") >/dev/null 2>&1; fi
+}
+
 start() {
   if running; then say "already running at $URL"; return; fi
   check_artifacts
   local java; java=$(find_java)
   mkdir -p "$HOME_DIR"
-  if lsof -nP -iTCP:"$PORT" -sTCP:LISTEN >/dev/null 2>&1; then
+  if port_in_use; then
     die "port $PORT is taken by another program. Set SPRINGY_PORT to another port."
   fi
   SPRINGY_PORT=$PORT SPRINGY_UI_DIR="$UI_DIR" nohup "$java" -Xmx256m -XX:+ExitOnOutOfMemoryError \
@@ -141,7 +147,7 @@ doctor() {
   chk "agent extension jar" "test -f $EXT_JAR" "built on first start"
   chk "UI build" "test -f $UI_DIR/index.html" "built on first start"
   chk "OpenTelemetry agent" "test -f $AGENT_JAR" "downloaded on first start"
-  if lsof -nP -iTCP:"$PORT" -sTCP:LISTEN >/dev/null 2>&1 && ! running; then echo "  BUSY     port $PORT is used by another program (set SPRINGY_PORT)"; ok=1; fi
+  if port_in_use && ! running; then echo "  BUSY     port $PORT is used by another program (set SPRINGY_PORT)"; ok=1; fi
   return $ok
 }
 

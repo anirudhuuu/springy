@@ -1,12 +1,9 @@
-import { useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { api, type ReceiverStats, type SpringContext, type TraceSummary } from "./api.ts";
 import type { TraceDetail } from "./analyze.ts";
 import { RequestList } from "./RequestList.tsx";
 import { Waterfall } from "./Waterfall.tsx";
-import { Architecture } from "./Architecture.tsx";
-import { Spring } from "./Spring.tsx";
 import { Compare } from "./Compare.tsx";
-import { ApiClient } from "./ApiClient.tsx";
 import { Button } from "@/components/ui/button";
 import { Chip } from "@/components/ui/chip";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -21,6 +18,13 @@ const VIEWS: { id: View; label: string }[] = [
   { id: "api", label: "API Client" },
   { id: "spring", label: "Spring" },
 ];
+
+// The graph library and the API client are large; they load the first time their view opens.
+import { isAppMapping } from "./endpoints.ts";
+
+const Architecture = lazy(() => import("./Architecture.tsx").then((m) => ({ default: m.Architecture })));
+const Spring = lazy(() => import("./Spring.tsx").then((m) => ({ default: m.Spring })));
+const ApiClient = lazy(() => import("./ApiClient.tsx").then((m) => ({ default: m.ApiClient })));
 
 const POLL_MS = 1000;
 
@@ -131,11 +135,12 @@ export function App() {
   return (
     <div className="flex h-screen flex-col bg-background text-foreground">
       <UiSounds />
-      <header className="flex h-12 shrink-0 items-center gap-4 border-b bg-card px-4">
+      <header className="flex min-h-12 shrink-0 flex-wrap items-center gap-x-4 gap-y-2 border-b bg-card px-3 py-2 md:h-12 md:flex-nowrap md:px-4 md:py-0">
         <div className="flex items-center gap-2">
           <span aria-hidden className="size-2.5 bg-primary" />
           <strong className="font-heading text-sm font-extrabold tracking-[0.2em] uppercase">Springy</strong>
         </div>
+        <div className="max-w-full overflow-x-auto">
         <Tabs value={view} onValueChange={(v) => setView(v as View)}>
           <TabsList variant="line" aria-label="Views">
             {VIEWS.map((v) => (
@@ -143,12 +148,13 @@ export function App() {
             ))}
           </TabsList>
         </Tabs>
+        </div>
         {apps.slice(0, 1).map((c) => (
           <Chip
             key={c.app.name}
-            title={`${c.beans.length} beans, ${c.mappings.length} endpoints, profiles: ${c.profiles.active.length ? c.profiles.active.join(", ") : "(default)"}`}
+            title={`${c.beans.length} beans, ${c.mappings.filter(isAppMapping).length} endpoints, profiles: ${c.profiles.active.length ? c.profiles.active.join(", ") : "(default)"}`}
           >
-            <strong className="font-semibold text-foreground">{c.app.name}</strong> · Java {c.app.javaVersion} · Boot {c.app.springBootVersion ?? "?"} · {c.mappings.length} endpoints
+            <strong className="font-semibold text-foreground">{c.app.name}</strong> · Java {c.app.javaVersion} · Boot {c.app.springBootVersion ?? "?"} · {c.mappings.filter(isAppMapping).length} endpoints
           </Chip>
         ))}
         {apps.length > 1 && <Chip>+{apps.length - 1} more</Chip>}
@@ -164,15 +170,17 @@ export function App() {
         <SoundToggle labelClassName="hidden lg:inline" />
         <ThemeToggle />
       </header>
-      {apiOpened && (
-        <div className={view === "api" ? "flex min-h-0 flex-1 flex-col" : "hidden"}>
-          <ApiClient spring={spring} traces={traces} onOpenTrace={openTrace} />
-        </div>
-      )}
-      {view === "architecture" && <Architecture spring={spring} />}
-      {view === "spring" && <Spring spring={spring} />}
+      <Suspense fallback={<div className="flex-1" />}>
+        {apiOpened && (
+          <div className={view === "api" ? "flex min-h-0 flex-1 flex-col" : "hidden"}>
+            <ApiClient spring={spring} traces={traces} onOpenTrace={openTrace} />
+          </div>
+        )}
+        {view === "architecture" && <Architecture spring={spring} />}
+        {view === "spring" && <Spring spring={spring} />}
+      </Suspense>
       {view === "requests" && (
-      <main className="grid min-h-0 flex-1 grid-cols-[minmax(420px,36%)_1fr]">
+      <main className="grid min-h-0 flex-1 grid-cols-1 overflow-y-auto md:grid-cols-[minmax(420px,36%)_1fr] md:overflow-hidden">
         <RequestList traces={traces} selected={selected} onSelect={setSelected} />
         <section className="min-w-0 overflow-auto px-5 py-4">
           {detail && compareId && baseline ? (

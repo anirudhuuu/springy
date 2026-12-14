@@ -13,9 +13,9 @@ export function RequestList(props: {
   selected: string | null;
   onSelect: (id: string) => void;
 }) {
-  const requests = props.traces.filter((t) => t.kind === "SERVER" && t.method);
+  const requests = props.traces.filter((t) => t.kind === "SERVER" && t.method && !t.internal);
   return (
-    <section className="flex min-h-0 flex-col border-r bg-card" aria-label="Requests">
+    <section className="flex h-[45vh] shrink-0 flex-col border-b bg-card md:h-auto md:min-h-0 md:border-r md:border-b-0" aria-label="Requests">
       <div className="flex h-11 shrink-0 items-center gap-2 border-b px-4">
         <h2 className="text-xs font-semibold tracking-widest uppercase">Requests</h2>
         <Badge variant="secondary">{requests.length}</Badge>

@@ -20,6 +20,14 @@ describe("endpointsFromSpring", () => {
     expect(eps[2].group).toBe("Health");
   });
 
+  it("leaves out the OpenAPI library's own endpoints", () => {
+    const eps = endpointsFromSpring(ctx([
+      { methods: ["GET"], patterns: ["/v3/api-docs"], handler: "org.springdoc.webmvc.api.OpenApiWebMvcResource#openapiJson()" },
+      { methods: ["GET"], patterns: ["/api/x"], handler: "dev.shop.X#x()" },
+    ]));
+    expect(eps.map((e) => e.path)).toEqual(["/api/x"]);
+  });
+
   it("is empty without a context", () => expect(endpointsFromSpring(undefined)).toEqual([]));
 });
 
@@ -168,7 +176,8 @@ describe("building requests", () => {
   });
 
   it("spots an app that serves its own spec", () => {
-    expect(exposesOpenApi(endpointsFromSpring(ctx([{ methods: ["GET"], patterns: ["/v3/api-docs"], handler: "o.s.Api#docs()" }])))).toBe("/v3/api-docs");
-    expect(exposesOpenApi([])).toBeNull();
+    expect(exposesOpenApi(ctx([{ methods: ["GET"], patterns: ["/v3/api-docs"], handler: "org.springdoc.Api#docs()" }]))).toBe("/v3/api-docs");
+    expect(exposesOpenApi(ctx([{ methods: ["GET"], patterns: ["/api/x"], handler: "dev.X#x()" }]))).toBeNull();
+    expect(exposesOpenApi(undefined)).toBeNull();
   });
 });

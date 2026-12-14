@@ -40,11 +40,15 @@ function describeHandler(handler: string): { group: string; summary: string } {
   return { group, summary: method.replace(/\(.*$/, "") };
 }
 
+/** The app's own mappings; the OpenAPI library's endpoints (springdoc) are not the app's API. */
+export const isAppMapping = (m: { handler: string }) => !m.handler.startsWith("org.springdoc.");
+
 export function endpointsFromSpring(ctx: SpringContext | undefined): Endpoint[] {
   if (!ctx) return [];
   const out: Endpoint[] = [];
   for (const m of ctx.mappings) {
     const { group, summary } = describeHandler(m.handler);
+    if (!isAppMapping(m)) continue;
     for (const raw of m.patterns) {
       const path = normalizePath(raw);
       if (path.includes("*") || path === "/error") continue;
@@ -273,6 +277,8 @@ export function prettyBody(body: string, contentType: string | undefined): strin
 export const OPENAPI_PATHS = ["/v3/api-docs", "/v2/api-docs", "/openapi.json", "/swagger.json"];
 
 /** Whether the app itself exposes a spec (springdoc, springfox), so it is worth fetching without being asked. */
-export function exposesOpenApi(spring: Endpoint[]): string | null {
-  return OPENAPI_PATHS.find((p) => spring.some((e) => e.method === "GET" && e.path === p)) ?? null;
+export function exposesOpenApi(ctx: SpringContext | undefined): string | null {
+  if (!ctx) return null;
+  const paths = ctx.mappings.flatMap((m) => m.patterns.map(normalizePath));
+  return OPENAPI_PATHS.find((p) => paths.includes(p)) ?? null;
 }

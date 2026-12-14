@@ -25,9 +25,17 @@ Run your app with Springy attached, click around, and open a web page that shows
 
 ![Request comparison](docs/compare.png)
 
+**Try an endpoint without leaving Springy.** The API Client lists your app's endpoints (from its OpenAPI spec when it has one), fills in paths, parameters and JSON bodies, and sends the call through Springy, so the response links straight to its trace.
+
+![API Client: send a request and see its trace](docs/api-client.png)
+
 **What is inside your app.** Beans, HTTP endpoints, profiles, versions, and a dependency graph (controller to service to repository, proxies marked).
 
 ![Spring beans and endpoints](docs/spring-beans.png)
+
+## Try it first
+
+The `example/` folder is a small Spring Boot app with the situations above built in: an N+1 query, a rollback, a checked exception that still commits, and a secured admin endpoint. Start Springy, run the example with `springy run -- mvn spring-boot:run` from `example/`, then call its endpoints from the API Client.
 
 ## Add it to your app
 
@@ -101,13 +109,13 @@ Delete everything Springy holds: `curl -X DELETE http://127.0.0.1:47318/api/data
 - Listens on `127.0.0.1` only. Nothing is written to disk unless you set `SPRINGY_DATA_DIR`.
 - SQL values, passwords, tokens, cookies, emails and card-like numbers are masked before anything is stored. The security view never records user names or credentials.
 - If Springy is stopped or overloaded, your app keeps running. Telemetry is dropped, not queued without limit.
-- Cost: about 3 seconds extra at startup and a few milliseconds per request (about 5% at the 95th percentile under load). This is meant for development and test, not production.
+- Cost: the agent adds startup time and some per-request work. Springy has not yet measured this under sustained load, so do not use it for performance benchmarks. It is meant for development and test, not production.
 
 ## Supported
 
-Tested: Spring Boot 3.5 and 4.x, Java 17 and 21 for the app (Java 26 also ran), Spring MVC, Spring Data JPA/Hibernate, H2 and Postgres, Spring Security 6 (servlet), `@Transactional`, Redis, Kafka, macOS.
+Tested: Spring Boot 3.5.7 and 4.2.0, Java 17 and 21 for the app (Java 26 also ran), Spring MVC, Spring Data JPA/Hibernate, H2 and Postgres, Spring Security 6 and 7 (servlet), `@Transactional`, Redis, Kafka, springdoc OpenAPI, macOS.
 
-Not supported: Spring Boot 2.x, WebFlux/reactive apps, native images, method security and OAuth2 views, `TransactionTemplate`, Windows (untested).
+Not supported: Spring Boot 2.x, WebFlux/reactive apps, native images, method security and OAuth2 views, `TransactionTemplate`. Platforms: macOS is tested. The `springy` CLI is bash and should run on Linux or WSL2, but that is untested. Native Windows is untested and not supported.
 
 ## Troubleshooting
 

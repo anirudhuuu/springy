@@ -95,7 +95,7 @@ export function ApiClient({ spring, traces, onOpenTrace }: ApiClientProps) {
     const setSpecState = (st: SpecState) => setSpecStates((all) => ({ ...all, [name]: st }));
     setSpecState({ state: "loading" });
     for (const path of paths) {
-      const res = await api.send({ method: "GET", url: joinUrl(base, path), headers: { Accept: "application/json" }, body: null });
+      const res = await api.send({ method: "GET", url: joinUrl(base, path), headers: { Accept: "application/json" }, body: null, internal: true });
       if (res.error || res.status !== 200 || !res.body) { if (res.error) break; continue; }
       let doc: unknown;
       try { doc = JSON.parse(res.body); } catch { continue; }
@@ -108,7 +108,7 @@ export function ApiClient({ spring, traces, onOpenTrace }: ApiClientProps) {
     setSpecState({ state: "none" });
   };
 
-  const autoSpec = exposesOpenApi(springEps);
+  const autoSpec = exposesOpenApi(app);
   const triedAuto = useRef(new Set<string>());
   useEffect(() => {
     if (!name || !autoSpec || triedAuto.current.has(name)) return;
@@ -187,9 +187,9 @@ export function ApiClient({ spring, traces, onOpenTrace }: ApiClientProps) {
   const missingTrace = !!shown?.res.traceId && !trace && !shown.res.error && !waitingForTrace;
 
   return (
-    <div className="grid min-h-0 flex-1 grid-cols-[22rem_1fr]">
+    <div className="grid min-h-0 flex-1 grid-cols-1 overflow-y-auto md:grid-cols-[22rem_1fr] md:overflow-hidden">
       {/* ------------------------------------------------ endpoints */}
-      <aside className="flex min-h-0 flex-col border-r bg-card" aria-label="Endpoints">
+      <aside className="flex max-h-[45vh] min-h-0 flex-col border-b bg-card md:max-h-none md:border-r md:border-b-0" aria-label="Endpoints">
         <div className="space-y-3 border-b p-4">
           <div>
             <div className={label}>Base URL</div>

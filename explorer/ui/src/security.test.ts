@@ -30,6 +30,15 @@ const forbidden = (): Span[] => [
   }),
 ];
 
+describe("parseRule", () => {
+  it("reads the pattern in both Spring Security naming styles", () => {
+    expect(parseRule("Mvc [pattern='/api/admin/**'] -> AuthorityAuthorizationManager[authorities=[ROLE_ADMIN]]")?.pattern).toBe("/api/admin/**");
+    const boot4 = parseRule("PathPattern [/api/admin/**] -> AuthorityAuthorizationManager[authorities=[ROLE_ADMIN]]");
+    expect(boot4?.pattern).toBe("/api/admin/**");
+    expect(boot4?.requires).toEqual(["ROLE_ADMIN"]);
+  });
+});
+
 describe("security explanation", () => {
   it("says which rule denied a logged-in user and what they had", () => {
     const v = analyzeSecurity(forbidden())!;

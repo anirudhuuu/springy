@@ -8,6 +8,7 @@ import { CaretDownIcon } from "@phosphor-icons/react";
 import { api, poolAlert, type Graph, type GraphEdge, type GraphNode, type PoolUsage, type SpringContext } from "./api.ts";
 import { Runtime } from "./Runtime.tsx";
 import { layout, NODE_H, NODE_W, type Placed } from "./layout.ts";
+import { isAppMapping } from "./endpoints.ts";
 import { cn } from "@/lib/utils";
 
 const RANGES = [
@@ -107,8 +108,8 @@ export function Architecture(props: { spring: Record<string, SpringContext[]> })
   );
 
   return (
-    <div className="flex min-h-0 flex-1">
-      <div className="flex min-w-0 flex-1 flex-col p-3">
+    <div className="flex min-h-0 flex-1 flex-col overflow-y-auto md:flex-row md:overflow-hidden">
+      <div className="flex min-h-[60vh] min-w-0 flex-1 flex-col p-3 md:min-h-0">
         <div className="mb-2 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs">
           <label className="flex items-center gap-2">
             Time
@@ -159,7 +160,7 @@ export function Architecture(props: { spring: Record<string, SpringContext[]> })
           </div>
         )}
       </div>
-      <aside className="w-[380px] shrink-0 overflow-auto border-l bg-card px-4 py-3">
+      <aside className="h-[55vh] w-full shrink-0 overflow-auto border-t bg-card px-4 py-3 md:h-auto md:w-[380px] md:border-t-0 md:border-l">
         {sel ? (
           <Inspector n={sel} graph={graph!} spring={props.spring} />
         ) : (
@@ -180,7 +181,7 @@ function ArchNodeView({ data }: NodeProps<ArchNode>) {
     ? `⚠ pool ${warning.usedPeak ?? "?"}/${warning.max ?? "?"}${warning.pendingPeak ? ` · ${warning.pendingPeak} waiting` : ""}`
     : n.type === "service"
       ? s.requests
-        ? `${s.requests} req · p95 ${f(s.p95Ms ?? 0)} ms${s.errors ? ` · ${s.errors} errors` : ""}`
+        ? `${s.requests} req · p95 ${f(s.p95Ms ?? 0)} ms${s.errors ? ` · ${s.errors} ${s.errors === 1 ? "error" : "errors"}` : ""}`
         : "connected, no requests yet"
       : TYPE_LABEL[n.type];
   const bad = !!(s.errors || warning);
@@ -270,8 +271,8 @@ function Inspector({ n, graph, spring }: { n: Placed; graph: Graph; spring: Reco
       )}
 
       {ctx && (
-        <Section title="Endpoints" count={ctx.mappings.length}>
-          <Capped items={[...ctx.mappings].sort((a, b) => (callsFor(b, n.stats.routes) - callsFor(a, n.stats.routes)) || a.patterns[0].localeCompare(b.patterns[0]))}>
+        <Section title="Endpoints" count={ctx.mappings.filter(isAppMapping).length}>
+          <Capped items={[...ctx.mappings].filter(isAppMapping).sort((a, b) => (callsFor(b, n.stats.routes) - callsFor(a, n.stats.routes)) || a.patterns[0].localeCompare(b.patterns[0]))}>
             {(m) => {
               const calls = callsFor(m, n.stats.routes);
               return (

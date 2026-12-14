@@ -18,6 +18,8 @@ export interface TraceSummary {
   maxRepeatedSelect?: number;
   /** Where the app was reached, e.g. http://localhost:8080 (server requests only). */
   origin?: string;
+  /** Caused by Springy itself (see SendRequest.internal). */
+  internal?: boolean;
 }
 
 export interface SendRequest {
@@ -25,6 +27,8 @@ export interface SendRequest {
   url: string;
   headers: Record<string, string>;
   body: string | null;
+  /** Springy's own call (a spec fetch), not the person's: kept out of the request list. */
+  internal?: boolean;
 }
 
 export interface SendResult {

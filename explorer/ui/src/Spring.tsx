@@ -3,6 +3,7 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import type { SpringContext } from "./api.ts";
 import { BeanGraph } from "./BeanGraph.tsx";
+import { isAppMapping } from "./endpoints.ts";
 
 export interface SpringProps {
   spring: Record<string, SpringContext[]>;
@@ -38,9 +39,10 @@ export function Spring({ spring }: SpringProps) {
 
   const filteredMappings = selectedApp.mappings.filter(
     (m) =>
-      mappingFilter === "" ||
+      isAppMapping(m) &&
+      (mappingFilter === "" ||
       m.patterns.some((p) => p.toLowerCase().includes(mappingFilter.toLowerCase())) ||
-      m.handler.toLowerCase().includes(mappingFilter.toLowerCase())
+      m.handler.toLowerCase().includes(mappingFilter.toLowerCase()))
   );
 
   const appBeans = selectedApp.beans.filter((b) => b.kind === "application").length;
@@ -92,7 +94,7 @@ export function Spring({ spring }: SpringProps) {
             </div>
             <div>
               <strong>Endpoints</strong>
-              <span>{selectedApp.mappings.length} HTTP</span>
+              <span>{selectedApp.mappings.filter(isAppMapping).length} HTTP</span>
             </div>
           </div>
         </section>

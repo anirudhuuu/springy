@@ -73,7 +73,7 @@ export function BeanGraph({ beans }: { beans: Bean[] }) {
           This app is running an older Springy agent, so dependencies were not captured. Restart it with the current agent to see arrows.
         </div>
       )}
-      <div className="grid h-[640px] grid-cols-[1fr_300px] border bg-card" role="img" aria-label="Bean dependency graph">
+      <div className="grid h-[70vh] grid-rows-[minmax(0,1fr)_minmax(0,40%)] grid-cols-1 border bg-card md:h-[640px] md:grid-rows-none md:grid-cols-[1fr_300px] " role="img" aria-label="Bean dependency graph">
         <div className="h-full min-w-0">
           <ReactFlow
             nodes={nodes}
@@ -92,7 +92,7 @@ export function BeanGraph({ beans }: { beans: Bean[] }) {
             <Background gap={24} size={1} />
           </ReactFlow>
         </div>
-        <aside className="overflow-auto border-l px-4 py-3">
+        <aside className="overflow-auto border-t px-4 py-3 md:border-t-0 md:border-l">
           {sel ? (
             <>
               <h4 className="mb-1 font-mono text-sm break-all">{sel.name}</h4>

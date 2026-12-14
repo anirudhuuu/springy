@@ -43,6 +43,11 @@ public final class ReceiverMain {
     private final AtomicLong captureSeq = new AtomicLong();
     private HttpServer server;
     private Journal journal;
+    // Traces Springy itself caused (spec fetches from the API client), so the request list can hide them.
+    private final Set<String> internalTraces = Collections.synchronizedSet(Collections.newSetFromMap(
+            new LinkedHashMap<String, Boolean>() {
+                @Override protected boolean removeEldestEntry(Map.Entry<String, Boolean> e) { return size() > 1000; }
+            }));
     // Separate from the HTTP server's threads so a slow app can never hold up telemetry ingest.
     private final java.util.concurrent.ThreadPoolExecutor sendPool = new java.util.concurrent.ThreadPoolExecutor(
             0, 4, 30, java.util.concurrent.TimeUnit.SECONDS, new java.util.concurrent.SynchronousQueue<>(), r -> {
@@ -201,7 +206,11 @@ public final class ReceiverMain {
             } else if (path.equals("/api/traces") && method.equals("GET")) {
                 int limit = Math.min(Integer.parseInt(q.getOrDefault("limit", "100")), 1000);
                 List<Map<String, Object>> out = new ArrayList<>();
-                for (List<SpanRecord> t : store.recent(limit)) out.add(TraceView.summary(t));
+                for (List<SpanRecord> t : store.recent(limit)) {
+                    Map<String, Object> m = TraceView.summary(t);
+                    if (internalTraces.contains(m.get("traceId"))) m.put("internal", true);
+                    out.add(m);
+                }
                 sendJson(ex, 200, out);
             } else if (path.equals("/api/traces") && method.equals("DELETE")) {
                 store.clear();
@@ -261,7 +270,11 @@ public final class ReceiverMain {
             try {
                 sendPool.execute(() -> {
                     try {
-                        try { sendJson(ex, 200, Sender.send(req)); }
+                        try {
+                            Map<String, Object> result = Sender.send(req);
+                            if (req.path("internal").asBoolean(false) && result.get("traceId") != null) internalTraces.add((String) result.get("traceId"));
+                            sendJson(ex, 200, result);
+                        }
                         catch (Sender.Refused r) { sendJson(ex, 400, Map.of("error", r.getMessage())); }
                     } catch (Exception e) {
                         log.fine("send failed: " + e);
