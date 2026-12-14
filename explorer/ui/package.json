@@ -6,8 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
-    "test": "vitest run",
-    "explain": "node src/explain-cli.ts"
+    "test": "vitest run"
   },
   "dependencies": {
     "@fontsource-variable/geist-mono": "^5.3.1",

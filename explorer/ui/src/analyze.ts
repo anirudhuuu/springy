@@ -2,7 +2,7 @@ import { analyzeSecurity, type SecurityFilter, type SecurityView } from "./secur
 import { analyzeTransactions, type TxView } from "./transactions.ts";
 
 // Pure trace analysis: tree building, self-time, categories and a plain-language explanation.
-// No React here, so it runs in tests and in the CLI (`node src/explain-cli.ts`).
+// No React here, so it can run in tests without a browser.
 
 export interface Span {
   traceId: string;
