@@ -12,7 +12,7 @@ The page opens on **Architecture** with **Everything recorded** selected.
 - Each arrow shows how many calls went along it and their 95th-percentile time (p95). A **red** arrow means some calls failed. The app box shows its request count and how many errors it had.
 - Click **test-app**. The panel on the right lists its endpoints, the calls it makes, and the beans behind it. Click an endpoint to see it in the Requests tab.
 
-What to notice: the app made 133 database queries, all from the requests you can see in the Requests tab.
+What to notice: the database arrow shows the query count and its p95 time. Open the Requests tab to see which requests ran those queries.
 
 ## 2. Requests: one request, explained
 
