@@ -142,6 +142,8 @@ Also seen on real data:
 
 ![Security view for a 403](gates/gate5c-security-403.png)
 
+Overhead with the security span (App B, `GET /api/products` goes through the 11-filter chain, 8 concurrent, median of 3 rounds): p95 7 → 7 ms (+0%), throughput −4%, no errors. No measurable cost beyond the earlier Gate 7 numbers.
+
 Limits: Spring Security 6.x servlet apps only (tested on Boot 3.5.7 / Security 6.5). Method security (`@PreAuthorize`), OAuth2 and WebFlux are not covered. If Spring changes the filter-chain internals, the extension records nothing rather than failing.
 
 ## Gate 6 results (2026-12-14)
