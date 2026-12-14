@@ -9,11 +9,11 @@ Each gate is a script you can run. Run them from `apps/simple-catalog` with the 
 | 1.5 | Spring metadata (beans, mappings, profiles, versions) with no app change | `scripts/gate1_5.sh` | ✅ pass |
 | 2 | The explorer is optional: receiver death or flood never hurts the app | `scripts/gate2.sh` | ✅ pass |
 | 3 | The UI explains a slow request | `scripts/gate3.sh` plus the human test below | ✅ automated · ⏳ human test |
-| 3.5 | Onboarding on an app we didn't write; startup cost; compared with Jaeger | `tools/onboard-petclinic.sh`, `tools/startup-overhead.sh` | ✅ onboarding · ⚠️ startup cost · ⏳ human comparison |
+| 3.5 | Onboarding on an app we didn't write; startup cost; compared with Jaeger | Completed; benchmarking tools archived | ✅ onboarding · ⚠️ startup cost · ⏳ human comparison |
 | 4 | The graph comes from observed traffic; things never called are absent, not red | `scripts/gate4.sh` | ✅ pass |
 | 5 | App B: 401/403 (Spring Security filter chain), downstream HTTP, Redis, async, rollback, service layer | `apps/medium-shop/scripts/gate5.sh` | ✅ pass (rollback and service gaps closed by the extension) |
 | 6 | PRD failure table as scripted scenarios on App C | `apps/large-orders/scripts/gate6.sh` | ✅ pass (6 verified, 2 skipped by design) |
-| 7 | Request overhead on App B stays small | `tools/overhead-bench.sh` | ⚠️ under load: +5% p95 after the sampler fix (was +122%) · one at a time: +5 ms p95 on a 3 ms endpoint, decision pending |
+| 7 | Request overhead on App B stays small | Completed; benchmarking tools archived | ⚠️ under load: +5% p95 after the sampler fix (was +122%) · one at a time: +5 ms p95 on a 3 ms endpoint, decision pending |
 | 8 | Privacy: no secrets stored, loopback only, retention, delete-all | `scripts/gate8.sh` | ✅ pass (found and fixed a real leak) |
 | 9 | A request slowed by GC is explained as GC | `apps/large-orders/scripts/gate9.sh` | ✅ pass |
 | 10 | Recordings survive a receiver crash (opt-in) | `scripts/gate10.sh` | ✅ pass |

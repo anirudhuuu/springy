@@ -133,6 +133,5 @@ Details and the numbers behind them are in [docs/GATES.md](docs/GATES.md).
 | `explorer/ui` | The web UI (React, Vite) |
 | `explorer/bin/springy` | The CLI |
 | `apps/` | Three demo apps used as test subjects |
-| `tools/` | Overhead and onboarding benchmarks |
 | `docs/GATES.md` | Every validation gate, how to run it and its result |
 | `PRD.md` | The product requirements |

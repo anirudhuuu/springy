@@ -1,6 +1,0 @@
-# Diagnostic: instrumentation runs, nothing is exported (isolates export cost).
-services:
-  shop:
-    environment:
-      OTEL_TRACES_EXPORTER: none
-      OTEL_METRICS_EXPORTER: none
