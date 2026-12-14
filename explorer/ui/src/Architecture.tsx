@@ -1,8 +1,11 @@
 import { useEffect, useMemo, useState } from "react";
+import { Background, BaseEdge, EdgeLabelRenderer, getBezierPath, Handle, Position, ReactFlow, type Edge, type EdgeProps, type Node, type NodeProps } from "@xyflow/react";
+import "@xyflow/react/dist/style.css";
 import { NativeSelect } from "@/components/native-select";
-import { api, poolAlert, type Graph, type GraphEdge, type GraphNode, type SpringContext } from "./api.ts";
+import { api, poolAlert, type Graph, type GraphEdge, type GraphNode, type PoolUsage, type SpringContext } from "./api.ts";
 import { Runtime } from "./Runtime.tsx";
 import { layout, NODE_H, NODE_W, type Placed } from "./layout.ts";
+import { cn } from "@/lib/utils";
 
 const RANGES = [
   { label: "Last 5 min", minutes: 5 },
@@ -19,7 +22,30 @@ const TYPE_LABEL: Record<GraphNode["type"], string> = {
   messaging: "Messaging",
 };
 
+const TYPE_TINT: Record<GraphNode["type"], string> = {
+  clients: "bg-muted border-dashed",
+  service: "bg-card",
+  database: "bg-amber-500/10",
+  "external-http": "bg-cyan-500/10",
+  messaging: "bg-pink-500/10",
+};
+
 const f = (x: number) => (x >= 100 ? x.toFixed(0) : x >= 10 ? x.toFixed(1) : x.toFixed(2));
+
+interface ArchNodeData extends Record<string, unknown> {
+  placed: Placed;
+  selected: boolean;
+  warning: PoolUsage | null;
+}
+type ArchNode = Node<ArchNodeData, "arch">;
+
+interface ArchEdgeData extends Record<string, unknown> {
+  e: GraphEdge;
+}
+type ArchEdge = Edge<ArchEdgeData, "arch">;
+
+const nodeTypes = { arch: ArchNodeView };
+const edgeTypes = { arch: ArchEdgeView };
 
 export function Architecture(props: { spring: Record<string, SpringContext[]> }) {
   const [graph, setGraph] = useState<Graph | null>(null);
@@ -48,20 +74,49 @@ export function Architecture(props: { spring: Record<string, SpringContext[]> })
   const apps = Object.keys(props.spring);
   const sel = placed?.nodes.find((n) => n.id === selected) ?? null;
 
+  const flowNodes: ArchNode[] = useMemo(
+    () =>
+      (placed?.nodes ?? []).map((n) => ({
+        id: n.id,
+        type: "arch",
+        position: { x: n.x, y: n.y },
+        data: {
+          placed: n,
+          selected: n.id === selected,
+          warning: graph?.edges.find((e) => e.to === n.id && poolAlert(e.pool))?.pool ?? null,
+        },
+        draggable: false,
+        selectable: false,
+      })),
+    [placed, graph, selected],
+  );
+  const flowEdges: ArchEdge[] = useMemo(
+    () =>
+      (graph?.edges ?? []).map((e) => ({
+        id: `${e.from}>${e.to}:${e.type}`,
+        source: e.from,
+        target: e.to,
+        type: "arch",
+        data: { e },
+        selectable: false,
+      })),
+    [graph],
+  );
+
   return (
-    <div className="arch">
-      <div className="archMain">
-        <div className="toolbar">
-          <label>
-            Time{" "}
+    <div className="flex min-h-0 flex-1">
+      <div className="flex min-w-0 flex-1 flex-col p-3">
+        <div className="mb-2 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs">
+          <label className="flex items-center gap-2">
+            Time
             <NativeSelect value={minutes} onChange={(e) => setMinutes(Number(e.target.value))}>
               {RANGES.map((r) => (
                 <option key={r.minutes} value={r.minutes}>{r.label}</option>
               ))}
             </NativeSelect>
           </label>
-          <label>
-            App{" "}
+          <label className="flex items-center gap-2">
+            App
             <NativeSelect value={app} onChange={(e) => setApp(e.target.value)}>
               <option value="">All apps</option>
               {apps.map((a) => (
@@ -69,76 +124,98 @@ export function Architecture(props: { spring: Record<string, SpringContext[]> })
               ))}
             </NativeSelect>
           </label>
-          <span className="muted">
+          <span className="text-muted-foreground">
             Only what was observed. Things never called are not shown; that does not mean they are broken.
           </span>
         </div>
         {placed && placed.nodes.length > 0 ? (
-          <svg width={placed.width} height={placed.height} role="img" aria-label="Observed architecture">
-            <defs>
-              <marker id="arrow" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="7" markerHeight="7" orient="auto">
-                <path d="M0,0 L10,5 L0,10 z" className="arrowhead" />
-              </marker>
-            </defs>
-            {graph!.edges.map((e) => (
-              <EdgeView key={e.from + e.to + e.type} e={e} nodes={placed.nodes}
-                        onClick={() => setSelected(e.to)} />
-            ))}
-            {placed.nodes.map((n) => (
-              <NodeView key={n.id} n={n} selected={n.id === selected} onClick={() => setSelected(n.id)}
-                        poolWarning={graph!.edges.find((e) => e.to === n.id && poolAlert(e.pool))?.pool ?? null} />
-            ))}
-          </svg>
+          <div className="min-h-0 flex-1 overflow-hidden rounded-none border bg-card" role="img" aria-label="Observed architecture">
+            <ReactFlow
+              nodes={flowNodes}
+              edges={flowEdges}
+              nodeTypes={nodeTypes}
+              edgeTypes={edgeTypes}
+              onNodeClick={(_, n) => setSelected(n.id)}
+              onEdgeClick={(_, e) => setSelected((e as ArchEdge).target)}
+              nodesDraggable={false}
+              nodesConnectable={false}
+              elementsSelectable={false}
+              fitView
+              fitViewOptions={{ padding: 0.15, maxZoom: 1 }}
+              minZoom={0.2}
+              proOptions={{ hideAttribution: true }}
+            >
+              <Background gap={24} size={1} />
+            </ReactFlow>
+          </div>
         ) : (
-          <div className="empty">Nothing observed yet in this time range. Send a request to your app.</div>
+          <div className="flex flex-1 items-center justify-center text-muted-foreground">
+            Nothing observed yet in this time range. Send a request to your app.
+          </div>
         )}
       </div>
-      <aside className="inspector">
-        {sel ? <Inspector n={sel} graph={graph!} spring={props.spring} /> : <div className="muted">Select a node to inspect it.</div>}
+      <aside className="w-[380px] shrink-0 overflow-auto border-l bg-card px-4 py-3">
+        {sel ? <Inspector n={sel} graph={graph!} spring={props.spring} /> : <div className="text-muted-foreground">Select a node to inspect it.</div>}
       </aside>
     </div>
   );
 }
 
-function NodeView({ n, selected, onClick, poolWarning }: {
-  n: Placed; selected: boolean; onClick: () => void; poolWarning: import("./api.ts").PoolUsage | null;
-}) {
+function ArchNodeView({ data }: NodeProps<ArchNode>) {
+  const { placed: n, selected, warning } = data;
   const s = n.stats;
-  const sub = poolWarning
-    ? `⚠ pool ${poolWarning.usedPeak ?? "?"}/${poolWarning.max ?? "?"}${poolWarning.pendingPeak ? ` · ${poolWarning.pendingPeak} waiting` : ""}`
-    :
-    n.type === "service"
+  const sub = warning
+    ? `⚠ pool ${warning.usedPeak ?? "?"}/${warning.max ?? "?"}${warning.pendingPeak ? ` · ${warning.pendingPeak} waiting` : ""}`
+    : n.type === "service"
       ? s.requests
         ? `${s.requests} req · p95 ${f(s.p95Ms ?? 0)} ms${s.errors ? ` · ${s.errors} errors` : ""}`
         : "connected, no requests yet"
       : TYPE_LABEL[n.type];
+  const bad = !!(s.errors || warning);
   return (
-    <g className={`node node-${n.type}${selected ? " selected" : ""}${s.errors || poolWarning ? " hasErr" : ""}`}
-       transform={`translate(${n.x},${n.y})`} onClick={onClick} tabIndex={0}
-       onKeyDown={(e) => e.key === "Enter" && onClick()} role="button" aria-label={`${TYPE_LABEL[n.type]} ${n.label}`}>
-      <rect width={NODE_W} height={NODE_H} rx={8} />
-      <text x={12} y={23} className="nodeTitle">{n.label.length > 24 ? n.label.slice(0, 23) + "…" : n.label}</text>
-      <text x={12} y={43} className={poolWarning ? "nodeSub warnText" : "nodeSub"}>{sub}</text>
-    </g>
+    <div
+      role="button"
+      aria-label={`${TYPE_LABEL[n.type]} ${n.label}`}
+      style={{ width: NODE_W, height: NODE_H }}
+      className={cn(
+        "flex cursor-pointer flex-col justify-center gap-0.5 border px-3 text-left shadow-sm transition-colors",
+        TYPE_TINT[n.type],
+        selected ? "border-2 border-primary" : bad ? "border-red-500" : "border-border",
+      )}
+    >
+      <Handle type="target" position={Position.Left} isConnectable={false} className="!size-1.5 !border-0 !bg-muted-foreground" />
+      <span className="truncate text-xs font-semibold">{n.label.length > 24 ? n.label.slice(0, 23) + "…" : n.label}</span>
+      <span className={cn("truncate text-[0.6875rem] text-muted-foreground", warning && "font-semibold text-destructive")}>{sub}</span>
+      <Handle type="source" position={Position.Right} isConnectable={false} className="!size-1.5 !border-0 !bg-muted-foreground" />
+    </div>
   );
 }
 
-function EdgeView({ e, nodes, onClick }: { e: GraphEdge; nodes: Placed[]; onClick: () => void }) {
-  const a = nodes.find((n) => n.id === e.from);
-  const b = nodes.find((n) => n.id === e.to);
-  if (!a || !b) return null;
-  const x1 = a.x + NODE_W, y1 = a.y + NODE_H / 2, x2 = b.x, y2 = b.y + NODE_H / 2;
-  const mx = (x1 + x2) / 2;
+function ArchEdgeView({ id, sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, data, markerEnd }: EdgeProps<ArchEdge>) {
+  const e = data!.e;
+  const [path, lx, ly] = getBezierPath({ sourceX, sourceY, sourcePosition, targetX, targetY, targetPosition });
   const unit = e.type === "database" ? "queries" : e.type === "messaging" ? "messages" : "calls";
-  const backgroundOnly = e.fromRequests === 0;
+  const bg = e.fromRequests === 0;
+  const alert = !!(e.errors || poolAlert(e.pool));
+  const label = `${e.count} ${unit} · p95 ${f(e.p95Ms)} ms${e.errors ? ` · ${e.errors} err` : ""}${bg ? " · background" : ""}${
+    e.pool && e.pool.max != null ? ` · pool ${e.pool.usedPeak ?? 0}/${e.pool.max}` : ""}`;
   return (
-    <g className={`edge${e.errors || poolAlert(e.pool) ? " edgeErr" : ""}${backgroundOnly ? " edgeBg" : ""}`} onClick={onClick}>
-      <path d={`M${x1},${y1} C${mx},${y1} ${mx},${y2} ${x2},${y2}`} markerEnd="url(#arrow)" />
-      <text x={x2 - 12} y={y2 - 7} textAnchor="end">
-        {e.count} {unit} · p95 {f(e.p95Ms)} ms{e.errors ? ` · ${e.errors} err` : ""}{backgroundOnly ? " · background" : ""}
-        {e.pool && e.pool.max != null ? ` · pool ${e.pool.usedPeak ?? 0}/${e.pool.max}` : ""}
-      </text>
-    </g>
+    <>
+      <BaseEdge
+        id={id}
+        path={path}
+        markerEnd={markerEnd}
+        style={{ stroke: alert ? "var(--destructive)" : "var(--stroke-strong)", strokeWidth: 1.6, strokeDasharray: bg ? "5 4" : undefined }}
+      />
+      <EdgeLabelRenderer>
+        <div
+          style={{ transform: `translate(-100%, -120%) translate(${targetX - 12}px, ${targetY}px)`, position: "absolute", pointerEvents: "none" }}
+          className={cn("whitespace-nowrap rounded-none bg-background/90 px-1 text-[0.6875rem]", alert && "font-semibold text-destructive")}
+        >
+          {label}
+        </div>
+      </EdgeLabelRenderer>
+    </>
   );
 }
 

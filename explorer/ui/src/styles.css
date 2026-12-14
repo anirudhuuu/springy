@@ -75,34 +75,16 @@ tr.hot { background: var(--tint-warn); }
 .cat-http-client { background: var(--c-http-client); }
 .cat-messaging { background: var(--c-messaging); }
 .cat-other { background: var(--c-other); }
-.arch { flex: 1; display: grid; grid-template-columns: 1fr 380px; min-height: 0; }
-.archMain { overflow: auto; padding: 10px 14px; }
-.toolbar { display: flex; gap: 14px; align-items: center; margin-bottom: 10px; }
-.toolbar select { font: inherit; }
-.inspector { border-left: 1px solid var(--line); background: var(--card); overflow: auto; padding: 12px 14px; }
-.inspTitle { margin: 2px 0 6px; font-size: 16px; }
-.inspector h4 { margin: 14px 0 4px; font-size: 12px; color: var(--muted-foreground); text-transform: uppercase; letter-spacing: .04em; }
 .plain { list-style: none; margin: 0; padding: 0; }
 .plain li { padding: 1px 0; }
 .mono { font-family: var(--font-mono); font-size: 12px; white-space: pre-wrap; }
 .edgeDetail { margin: 6px 0 10px; }
 .ops td { padding: 2px 4px; font-size: 12px; }
-.node rect { fill: var(--card); stroke: var(--stroke); stroke-width: 1.5; }
-.node { cursor: pointer; }
-.node.selected rect { stroke: var(--primary); stroke-width: 2.5; }
 .node-service rect { fill: var(--tint-info); }
 .node-database rect { fill: var(--tint-warn); }
 .node-external-http rect { fill: var(--tint-teal); }
 .node-messaging rect { fill: var(--tint-pink); }
 .node-clients rect { fill: var(--muted); stroke-dasharray: 4 3; }
-.node.hasErr rect { stroke: var(--bad); }
-.nodeTitle { font-weight: 600; font-size: 13px; }
-.nodeSub { font-size: 11px; fill: var(--muted-foreground); }
-.edge path { fill: none; stroke: var(--stroke-strong); stroke-width: 1.6; }
-.edge text { font-size: 11px; fill: var(--foreground); paint-order: stroke; stroke: var(--background); stroke-width: 4px; }
-.edge { cursor: pointer; }
-.edgeErr path { stroke: var(--bad); }
-.edgeBg path { stroke-dasharray: 5 4; }
 .ops { table-layout: fixed; width: 100%; }
 .ops td.mono { word-break: break-all; }
 .ops td.num { width: 92px; }
@@ -173,22 +155,6 @@ tr.hot { background: var(--tint-warn); }
 /* Bean dependency graph */
 .beangraph-section { margin-bottom: 24px; }
 .beangraph-section h3 { margin: 0 0 12px; font-size: 14px; font-weight: 600; }
-.beanGraphBody { display: grid; grid-template-columns: 1fr 300px; background: var(--card); border: 1px solid var(--line); border-radius: 6px; }
-.beanCanvas { overflow: auto; padding: 8px; max-height: 520px; }
-.beanDetail { border-left: 1px solid var(--line); padding: 10px 14px; overflow: auto; max-height: 520px; }
-.beanDetail h4 { margin: 10px 0 4px; font-size: 12px; color: var(--muted-foreground); text-transform: uppercase; letter-spacing: .04em; }
-.beanDetail h4:first-child { margin-top: 0; font-size: 14px; color: inherit; text-transform: none; font-family: var(--font-mono); word-break: break-all; }
-.beanDetail dl { margin: 0; display: grid; grid-template-columns: max-content 1fr; gap: 2px 10px; }
-.beanDetail dt { color: var(--muted-foreground); }
-.beanDetail dd { margin: 0; word-break: break-all; }
-.bnode { cursor: pointer; }
-.bnode rect { fill: var(--tint-info); stroke: var(--stroke); stroke-width: 1.5; }
-.bnode.kind-framework rect { fill: var(--tint-warn); }
-.bnode.kind-infrastructure rect { fill: var(--muted); }
-.bnode.selected rect { stroke: var(--primary); stroke-width: 2.5; }
-.bnode.dim { opacity: .25; }
-.bedge { fill: none; stroke: var(--stroke-strong); stroke-width: 1.4; }
-.bedge.dim { opacity: .12; }
 
 /* SQL summary and query frequency */
 .sqlstats { margin: 0 0 8px; color: var(--foreground); }
@@ -259,4 +225,3 @@ tr.hot { background: var(--tint-warn); }
 .cmpbar-fill.better { background: var(--ok); }
 .cmpnum { display: inline-block; width: 90px; text-align: right; font-variant-numeric: tabular-nums; }
 
-.arrowhead { fill: var(--stroke-strong); }
