@@ -58,6 +58,8 @@ final class SecuritySpans {
         final Scope scope;
         final List<Frame> done = new ArrayList<>(); // in exit order: innermost filters first
         String rule;
+        /** The request got through every filter and reached the servlet: any 4xx/5xx after that is the app's, not security's. */
+        boolean reachedApp;
         String authType;
         Boolean authenticated;
         Boolean anonymous;
@@ -87,7 +89,11 @@ final class SecuritySpans {
         }
         List<?> filters = (List<?>) fFilters.get(chain);
         int size = fSize.getInt(chain), pos = fPos.getInt(chain);
-        if (filters == null || pos >= size || pos >= filters.size()) return null; // end of the security chain: servlet next
+        if (filters == null || pos >= size || pos >= filters.size()) { // end of the security chain: servlet next
+            State cur = CURRENT.get();
+            if (cur != null && pos >= size) cur.reachedApp = true;
+            return null;
+        }
         Object filter = filters.get(pos);
         String name = AppNames.simpleName(filter.getClass().getName());
 
@@ -127,7 +133,8 @@ final class SecuritySpans {
             st.span.setAttribute("spring.security.filter_count", st.done.size());
             st.span.setAttribute("spring.security.filters", filtersJson(st.done));
             st.span.setAttribute("spring.security.status", (long) f.statusAfter);
-            String[] why = rejection(st.done);
+            st.span.setAttribute("spring.security.passed", st.reachedApp);
+            String[] why = st.reachedApp ? null : rejection(st.done);
             if (why != null) {
                 st.span.setAttribute("spring.security.rejected_by", why[0]);
                 st.span.setAttribute("spring.security.rejected_reason", why[1]);

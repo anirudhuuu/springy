@@ -144,7 +144,35 @@ Also seen on real data:
 
 Overhead with the security span (App B, `GET /api/products` goes through the 11-filter chain, 8 concurrent, median of 3 rounds): p95 7 → 7 ms (+0%), throughput −4%, no errors. No measurable cost beyond the earlier Gate 7 numbers.
 
+Found while building the transaction view: a 409 or 500 produced by the application was being blamed on the last security filter. The extension now notes when the request reached the servlet (`spring.security.passed`), and from then on any error status is the app's, not security's.
+
 Limits: Spring Security 6.x servlet apps only (tested on Boot 3.5.7 / Security 6.5). Method security (`@PreAuthorize`), OAuth2 and WebFlux are not covered. If Spring changes the filter-chain internals, the extension records nothing rather than failing.
+
+## Gate 5d: transaction lifecycle (2026-12-14)
+
+The extension already recorded `@Transactional` boundaries, commits and rollbacks. It now also records the method's settings (propagation, isolation, read-only, timeout) on each boundary span, read from Spring's own `TransactionAttribute`. The UI turns these spans into one card per transaction:
+
+- **Steps in order:** transaction started, the database connection, each SQL statement (writes marked, writes undone by a rollback marked ↺), remote calls made while the transaction was open, joined `@Transactional` methods, the exception that left the method, then committed or rolled back.
+- **What the other service did is not shown** inside this transaction (a downstream service's SQL belongs to its own transaction).
+- **Possible findings**, worded as possibilities:
+  - an exception left the method but the transaction still **committed** (Spring rolls back only for `RuntimeException` and `Error` by default; a checked exception commits unless `rollbackFor` is set)
+  - the transaction stayed open for a long remote call (50 ms or more and 30% of its time)
+  - a write inside a read-only transaction
+  - how many writes a rollback undid
+
+Checked on App B, with data from the database itself:
+
+| Request | Card says | Database agrees |
+| --- | --- | --- |
+| `POST /api/orders` (stock available) | Committed; joined `ProductService.bySku`; SQL; call to inventory | row inserted |
+| `POST /api/orders` (out of stock, 409) | Rolled back; `OutOfStockException`; 1 write undone | row count unchanged |
+| `POST /api/orders/checked` (new demo: checked exception, 500) | Committed, with the warning above | **row count went up**, so the request failed but the order was kept |
+
+![Transaction cards](gates/gate5d-transactions.png)
+
+The old "rollback not recorded" notice no longer appears once a commit or rollback span is seen.
+
+Limits: only user-code `@Transactional` boundaries (Spring Data's own internal transactions are skipped, as before). Programmatic `TransactionTemplate` use, self-invocation (where `@Transactional` has no effect and so leaves no boundary to show) and reactive transactions are not covered.
 
 ## Gate 6 results (2026-12-14)
 

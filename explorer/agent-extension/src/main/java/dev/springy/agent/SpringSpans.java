@@ -81,6 +81,7 @@ public final class SpringSpans {
                 span = tracer().spanBuilder("@Transactional " + shortName(name) + (joins ? " (joins outer)" : ""))
                         .setAttribute(KIND, "transaction").setAttribute(TX_NAME, name)
                         .setAttribute(TX_NEW, !joins).startSpan();
+                addTransactionSettings(span, args[1], args[2]);
             }
             case "commit", "rollback" -> {
                 Object status = args[2];
@@ -125,6 +126,36 @@ public final class SpringSpans {
         } catch (Throwable e) {
             return "unknown";
         }
+    }
+
+    static final String[] PROPAGATION = {"REQUIRED", "SUPPORTS", "MANDATORY", "REQUIRES_NEW", "NOT_SUPPORTED", "NEVER", "NESTED"};
+
+    static String isolationName(int level) {
+        return switch (level) {
+            case 1 -> "READ_UNCOMMITTED";
+            case 2 -> "READ_COMMITTED";
+            case 4 -> "REPEATABLE_READ";
+            case 8 -> "SERIALIZABLE";
+            default -> "DEFAULT";
+        };
+    }
+
+    /** propagation, isolation, read-only and timeout as configured on the method. Best effort: skipped on any mismatch. */
+    private static void addTransactionSettings(Span span, Object interceptor, Object invocation) {
+        try {
+            Method m = (Method) invoke(invocation, "getMethod");
+            Object target = invoke(invocation, "getThis");
+            Class<?> type = target != null ? target.getClass() : m.getDeclaringClass();
+            Object source = invoke(interceptor, "getTransactionAttributeSource");
+            Object attr = source == null ? null : MetadataCollector.call(source, "getTransactionAttribute", m, type);
+            if (attr == null) return;
+            int prop = (Integer) invoke(attr, "getPropagationBehavior");
+            span.setAttribute("spring.transaction.propagation", prop >= 0 && prop < PROPAGATION.length ? PROPAGATION[prop] : String.valueOf(prop));
+            span.setAttribute("spring.transaction.isolation", isolationName((Integer) invoke(attr, "getIsolationLevel")));
+            span.setAttribute("spring.transaction.read_only", Boolean.TRUE.equals(invoke(attr, "isReadOnly")));
+            int timeout = (Integer) invoke(attr, "getTimeout");
+            if (timeout >= 0) span.setAttribute("spring.transaction.timeout_seconds", (long) timeout);
+        } catch (Throwable ignored) { }
     }
 
     private static boolean actualTransactionActive(Object anySpringObject) {

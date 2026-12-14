@@ -108,3 +108,22 @@ describe("slow authentication", () => {
     expect(explain(spans).sentence).toContain("BasicAuthenticationFilter took 79.0 ms");
   });
 });
+
+describe("status produced by the application", () => {
+  it("is not blamed on security when the request reached the app", () => {
+    const spans = [
+      span("root", null, 0, 50, { "http.response.status_code": 409 }, "SERVER"),
+      chain("sec", {
+        "spring.security.status": 409,
+        "spring.security.passed": true,
+        "spring.security.filters": JSON.stringify([filt("SecurityContextHolderFilter", 30, null, 200, 409), filt("AuthorizationFilter", 20, null, 200, 409)]),
+        "spring.security.authenticated": true,
+        "spring.security.authorities": "ROLE_CUSTOMER",
+      }),
+    ];
+    const v = analyzeSecurity(spans)!;
+    expect(v.passed).toBe(true);
+    expect(v.sentence).toBeNull();
+    expect(v.filters.map((f) => f.state)).toEqual(["passed", "passed"]);
+  });
+});

@@ -60,14 +60,18 @@
   - **Why:** Debug auth issues without adding logs
   - **Status:** ✅ Verified on App B (Gate 5 section g); overhead re-measured in Gate 7
 
-- [ ] **5. Transaction lifecycle explorer**
+- [x] **5. Transaction lifecycle explorer** (done, see git log)
   - Show transaction begin → INSERT/UPDATE/DELETE → commit/rollback
   - Display transaction propagation setting
   - Show exception handling within transaction boundary
   - Correlate with database operations
+  - ✅ Extension now records propagation, isolation, read-only and timeout per boundary
+  - ✅ One card per transaction: ordered steps (SQL, remote calls, joined methods), exception, committed / rolled back, writes undone
+  - ✅ Possible findings: committed despite an exception (checked exception gotcha), long remote call inside a transaction, write in a read-only transaction
+  - ✅ Fixed along the way: app-produced 409/500 no longer blamed on Spring Security; stale "rollback unknown" notice removed when a commit is seen
+  - Limits: no TransactionTemplate, self-invocation or reactive transactions
   - **Why:** Understand transaction behavior without debugger
-  - **Est. effort:** 1.5 days
-  - **Status:** Not started
+  - **Status:** ✅ Verified on App B against the database (Gate 5 section h)
 
 - [ ] **6. Request comparison**
   - Select two requests (fast vs slow, success vs failure, etc)

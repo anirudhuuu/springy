@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import { SecurityPanel } from "./SecurityPanel.tsx";
+import { TransactionPanel } from "./TransactionPanel.tsx";
 import { buildTree, CATEGORY_LABEL, explain, flatten, N_PLUS_ONE_MIN, type Node, type TraceDetail } from "./analyze.ts";
 
 const f = (x: number) => (x >= 100 ? x.toFixed(0) : x >= 10 ? x.toFixed(1) : x.toFixed(2));
@@ -29,6 +30,7 @@ export function Waterfall({ trace }: { trace: TraceDetail }) {
         </p>
       )}
       {e.security && <SecurityPanel sec={e.security} />}
+      {e.transactions.length > 0 && <TransactionPanel txs={e.transactions} />}
 
       {e.sql.count > 0 && (
         <p className="sqlstats" aria-label="SQL summary">

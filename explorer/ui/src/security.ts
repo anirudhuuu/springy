@@ -27,6 +27,8 @@ export interface SecurityView {
   filters: SecurityFilter[];
   rejectedBy: string | null;
   reason: string | null;
+  /** The request got through every filter; later 4xx/5xx statuses are the application's. */
+  passed: boolean;
   /** The URL rule that denied the request, parsed from what Spring Security reports. */
   rule: { pattern: string | null; requires: string[] | null; anyAuthenticated: boolean; raw: string } | null;
   auth: SecurityAuth | null;
@@ -39,7 +41,7 @@ export interface SecurityView {
 const num = (v: unknown) => (typeof v === "number" ? v : v == null ? null : Number(v));
 const str = (v: unknown) => (typeof v === "string" && v ? v : null);
 
-function parseFilters(json: unknown): SecurityFilter[] {
+function parseFilters(json: unknown, rejectedBy: string | null, passed: boolean): SecurityFilter[] {
   let raw: { n: string; ms: number; t: string | null; b: number; s: number }[] = [];
   try {
     raw = JSON.parse(String(json ?? "[]"));
@@ -49,10 +51,9 @@ function parseFilters(json: unknown): SecurityFilter[] {
   // Filters outside the one that wrote the response only see the status bubble up, so just the innermost writer counts.
   const writers = raw.flatMap((f, i) => (f.t == null && f.b < 400 && f.s >= 400 ? [i] : []));
   const answerer = writers.length ? writers[writers.length - 1] : -1;
-  const someoneThrew = raw.some((f) => f.t);
   return raw.map((f, i) => {
     const next = raw[i + 1];
-    const state: FilterState = f.t ? "denied" : i === answerer ? (someoneThrew ? "answered" : "denied") : "passed";
+    const state: FilterState = passed || !rejectedBy ? "passed" : f.n === rejectedBy ? "denied" : i === answerer ? "answered" : "passed";
     return {
       name: f.n,
       totalMs: f.ms,
@@ -122,12 +123,15 @@ export function analyzeSecurity(spans: Span[]): SecurityView | null {
           type: str(a["spring.security.auth_type"]),
           authorities: (str(a["spring.security.authorities"]) ?? "").split(",").filter(Boolean),
         };
+  const rejectedBy = str(a["spring.security.rejected_by"]);
+  const passed = a["spring.security.passed"] === true;
   const base = {
     service: primary.serviceName,
     status: num(a["spring.security.status"]),
     totalMs: (primary.endNanos - primary.startNanos) / 1e6,
-    filters: parseFilters(a["spring.security.filters"]),
-    rejectedBy: str(a["spring.security.rejected_by"]),
+    filters: parseFilters(a["spring.security.filters"], rejectedBy, passed),
+    rejectedBy,
+    passed,
     reason: str(a["spring.security.rejected_reason"]),
     rule: parseRule(str(a["spring.security.rule"])),
     auth,

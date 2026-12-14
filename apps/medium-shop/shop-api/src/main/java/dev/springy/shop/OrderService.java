@@ -30,6 +30,16 @@ public class OrderService {
         return order;
     }
 
+    /**
+     * Gotcha demo: a checked exception does not roll back by default, so the order stays in the database
+     * even though the request fails.
+     */
+    @Transactional
+    public ShopOrder placeThenFailChecked(String sku, int quantity, String customer) throws Exception {
+        ShopOrder order = orders.saveAndFlush(new ShopOrder(sku, quantity, customer));
+        throw new Exception("notification failed after the order " + order.getId() + " was saved");
+    }
+
     @Transactional(readOnly = true)
     public long countFor(String sku) { return orders.countBySku(sku); }
 }

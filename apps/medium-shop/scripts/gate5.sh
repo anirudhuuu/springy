@@ -6,6 +6,7 @@
 #  d) @Async audit write stays in the same trace
 #  e) rollback: a 'Transaction rollback' span under the @Transactional boundary (extension)
 #  f) service layer: @Service method spans (extension)
+#  h) transactions: settings on each boundary, rollback with its undone write, and a checked exception that COMMITS
 #  g) Spring Security: one span for the filter chain; a 403 names the denying filter, the rule and the user's roles;
 #     a wrong password is a 401 answered by BasicAuthenticationFilter; an ADMIN passes
 set -euo pipefail
@@ -31,6 +32,11 @@ before=$(curl -s -u $AUTH "$SHOP/api/orders/count?sku=MUG-1" | sed -E 's/.*:([0-
 curl -s -o /dev/null -u $AUTH -X POST -H 'Content-Type: application/json' \
      -d '{"sku":"MUG-1","quantity":999}' "$SHOP/api/orders"                  # e) 409 -> rollback
 after=$(curl -s -u $AUTH "$SHOP/api/orders/count?sku=MUG-1" | sed -E 's/.*:([0-9]+).*/\1/')
+count() { curl -s -u $AUTH "$SHOP/api/orders/count?sku=$1" | sed -E 's/.*:([0-9]+).*/\1/'; }
+beforeC=$(count BOOK-1)
+curl -s -o /dev/null -u $AUTH -X POST -H 'Content-Type: application/json' \
+     -d '{"sku":"BOOK-1","quantity":1}' "$SHOP/api/orders/checked"           # h) 500 but the row is kept
+afterC=$(count BOOK-1)
 sleep 3
 
 python3 - "$RECEIVER" "$before" "$after" <<'PY'
@@ -126,6 +132,27 @@ if fails:
     print("FAIL: Gate 5"); [print("  -", f) for f in fails]; sys.exit(1)
 print("PASS: Gate 5" + (f", {len(gaps)} known gap(s) logged" if gaps else ""))
 PY
+
+echo "  h) transactions"
+tx_for() { # route status
+  curl -s "$RECEIVER/api/traces?limit=200" | python3 -c "
+import json,sys
+print(next(t['traceId'] for t in json.load(sys.stdin) if t['route']=='$1' and t['status']==$2))"
+}
+for want in "/api/orders 409 rolled-back" "/api/orders/checked 500 committed" "/api/orders 201 committed"; do
+  set -- $want
+  id=$(tx_for "$1" "$2")
+  (cd ../../explorer/ui && RECEIVER="$RECEIVER" node src/explain-cli.ts "$id") | python3 -c "
+import json,sys
+e=json.load(sys.stdin); outcome='$3'; route='$1'
+t=[x for x in e['transactions'] if 'OrderService' in x['name']]
+ok=bool(t) and t[0]['outcome']==outcome and t[0]['propagation']=='REQUIRED' and not t[0]['joinsOuter']
+if route.endswith('checked'): ok=ok and any('still committed' in i for i in t[0]['insights']) and not e['rollbackUnknown']
+if outcome=='rolled-back': ok=ok and e['security'] is not None and e['security']['rejectedBy'] is None and e['security']['passed'] and 'sql' in t[0]['steps'] and 'http' in t[0]['steps'] and any('undone' in i for i in t[0]['insights'])
+print('  ', route, outcome, '->', 'ok' if ok else 'FAIL', t[0]['steps'] if t else '')
+sys.exit(0 if ok else 1)" || { echo "FAIL: Gate 5 (h: transaction view for $1 $2)"; exit 1; }
+done
+if [ "$afterC" -eq $((beforeC + 1)) ]; then echo "   checked exception: the order row was kept (count $beforeC -> $afterC), as the view says"; else echo "FAIL: Gate 5 (h: row not kept)"; exit 1; fi
 
 echo "  g) what the UI says:"
 tid=$(curl -s "$RECEIVER/api/traces?limit=200" | python3 -c "

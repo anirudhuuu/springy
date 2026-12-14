@@ -38,6 +38,13 @@ public class ShopController {
     @GetMapping("/admin/report")
     public Map<String, Object> adminReport() { return Map.of("ok", true); }
 
+    /** Demo of a checked exception inside @Transactional: fails with 500, but the order is kept. */
+    @PostMapping("/orders/checked")
+    public ResponseEntity<Map<String, Object>> orderChecked(@Valid @RequestBody OrderRequest req, Principal user) throws Exception {
+        orders.placeThenFailChecked(req.sku(), req.quantity(), user.getName());
+        return ResponseEntity.ok(Map.of("ok", true));
+    }
+
     @PostMapping("/orders")
     public ResponseEntity<Map<String, Object>> order(@Valid @RequestBody OrderRequest req, Principal user) {
         ShopOrder o = orders.place(req.sku(), req.quantity(), user.getName());

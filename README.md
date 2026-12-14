@@ -3,7 +3,7 @@
 See how your Spring Boot app actually runs. Attach a Java agent, use your app normally, and open a local page that shows:
 
 - **Architecture:** the app, its database and the services it called, drawn only from real traffic. Click a box to see its endpoints, beans, profiles and versions.
-- **Requests:** every request as a waterfall, with a one-sentence answer to "why was this slow?" (slow SQL, a slow downstream service, or a GC pause). Repeated SELECTs are flagged as a possible N+1. A 401 or 403 shows the Spring Security filter chain: which filter said no, which rule applied, and what roles the request had.
+- **Requests:** every request as a waterfall, with a one-sentence answer to "why was this slow?" (slow SQL, a slow downstream service, or a GC pause). Repeated SELECTs are flagged as a possible N+1. Each `@Transactional` method gets a card: its SQL and remote calls in order, and whether it committed or rolled back (including the "checked exception committed anyway" trap). A 401 or 403 shows the Spring Security filter chain: which filter said no, which rule applied, and what roles the request had.
 - **Spring:** the app's beans, HTTP endpoints, profiles and versions, plus a bean dependency graph (controller to service to repository, with proxies marked).
 
 No code changes, no account, nothing leaves your machine.

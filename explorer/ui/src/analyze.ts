@@ -1,4 +1,5 @@
 import { analyzeSecurity, type SecurityFilter, type SecurityView } from "./security.ts";
+import { analyzeTransactions, type TxView } from "./transactions.ts";
 
 // Pure trace analysis: tree building, self-time, categories and a plain-language explanation.
 // No React here, so it runs in tests and in the CLI (`node src/explain-cli.ts`).
@@ -322,6 +323,7 @@ export interface Explanation {
   failure: Failure | null;
   findings: Finding[];
   security: SecurityView | null;
+  transactions: TxView[];
   sql: SqlStats;
   /** Set when the request failed after writing to the database: we cannot see whether it was rolled back. */
   rollbackUnknown: boolean;
@@ -359,7 +361,7 @@ export function gcImpact(pauses: GcPause[], rootService: string, startNs: number
 export function explain(spans: Span[], gcPauses: GcPause[] = []): Explanation {
   const roots = buildTree(spans);
   const rows = flatten(roots);
-  if (rows.length === 0) return { failure: null, findings: [], security: null, sql: { count: 0, totalMs: 0, groups: [] }, rollbackUnknown: false, totalMs: 0, hotspot: null, hotspotShare: 0, byCategory: [], sentence: "No spans.", gc: null };
+  if (rows.length === 0) return { failure: null, findings: [], security: null, transactions: [], sql: { count: 0, totalMs: 0, groups: [] }, rollbackUnknown: false, totalMs: 0, hotspot: null, hotspotShare: 0, byCategory: [], sentence: "No spans.", gc: null };
   const root = roots[0];
   const totalMs = root.durationMs;
   // Only spans inside the main request count toward its time.
@@ -390,7 +392,7 @@ export function explain(spans: Span[], gcPauses: GcPause[] = []): Explanation {
       : `No single step dominates this ${fmt(totalMs)} ms request; the largest is ${what} (${pct}%).`;
   const failed =
     root.error || Number(root.span.attributes["http.response.status_code"] ?? 0) >= 400 || inRequest.some((n) => n.error);
-  const sawTxEnd = inRequest.some((n) => /rollback/i.test(n.span.name));
+  const sawTxEnd = inRequest.some((n) => n.category === "transaction" && /rollback|commit/i.test(n.span.name));
   const rollbackUnknown = failed && inRequest.some(isWrite) && !sawTxEnd;
   const findings = findRepeatedQueries(inRequest);
   const failure = failed ? findFailure(inRequest) : null;
@@ -402,5 +404,5 @@ export function explain(spans: Span[], gcPauses: GcPause[] = []): Explanation {
   const body = gc && gc.share >= GC_LEAD_SHARE ? `${gc.message} Apart from that: ${sentence}` : sentence;
   const security = analyzeSecurity(spans);
   const rejected = security?.sentence && [401, 403].includes(Number(status));
-  return { sentence: rejected ? security.sentence! : lead + body, failure, findings, security, sql: sqlStats(inRequest), rollbackUnknown, totalMs, hotspot, hotspotShare, byCategory, gc };
+  return { sentence: rejected ? security.sentence! : lead + body, failure, findings, security, transactions: analyzeTransactions([root]), sql: sqlStats(inRequest), rollbackUnknown, totalMs, hotspot, hotspotShare, byCategory, gc };
 }
