@@ -4,6 +4,7 @@ import type { TraceDetail } from "./analyze.ts";
 import { RequestList } from "./RequestList.tsx";
 import { Waterfall } from "./Waterfall.tsx";
 import { Architecture } from "./Architecture.tsx";
+import { Spring } from "./Spring.tsx";
 
 const POLL_MS = 1000;
 
@@ -20,7 +21,7 @@ export function App() {
   const [stats, setStats] = useState<ReceiverStats | null>(null);
   const [spring, setSpring] = useState<Record<string, SpringContext[]>>({});
   const [offline, setOffline] = useState(false);
-  const [view, setViewState] = useState<"architecture" | "requests">(
+  const [view, setViewState] = useState<"architecture" | "requests" | "spring">(
     () => (new URLSearchParams(location.hash.slice(1)).get("trace") ? "requests" : "architecture"),
   );
 
@@ -68,10 +69,10 @@ export function App() {
       <header className="topbar">
         <strong className="brand">Springy</strong>
         <nav className="tabs" role="tablist">
-          {(["architecture", "requests"] as const).map((v) => (
+          {(["architecture", "requests", "spring"] as const).map((v) => (
             <button key={v} role="tab" aria-selected={view === v} className={view === v ? "tab on" : "tab"}
                     onClick={() => setViewState(v)}>
-              {v === "architecture" ? "Architecture" : "Requests"}
+              {v === "architecture" ? "Architecture" : v === "requests" ? "Requests" : "Spring"}
             </button>
           ))}
         </nav>
@@ -94,6 +95,8 @@ export function App() {
       </header>
       {view === "architecture" ? (
         <Architecture spring={spring} />
+      ) : view === "spring" ? (
+        <Spring spring={spring} />
       ) : (
       <main className="panes">
         <RequestList traces={traces} selected={selected} onSelect={setSelected} />
