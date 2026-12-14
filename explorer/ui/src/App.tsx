@@ -22,7 +22,10 @@ export function App() {
   const [spring, setSpring] = useState<Record<string, SpringContext[]>>({});
   const [offline, setOffline] = useState(false);
   const [view, setViewState] = useState<"architecture" | "requests" | "spring">(
-    () => (new URLSearchParams(location.hash.slice(1)).get("trace") ? "requests" : "architecture"),
+    () => {
+      const h = new URLSearchParams(location.hash.slice(1));
+      return h.get("view") === "spring" ? "spring" : h.get("trace") ? "requests" : "architecture";
+    },
   );
 
   useEffect(() => {

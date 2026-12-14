@@ -21,14 +21,17 @@
   - **Est. effort:** 2 days (1 day used)
   - **Status:** ✅ Core Spring tab done; visuals working on simple-catalog demo (242 beans, 9 endpoints)
 
-- [ ] **2. Bean dependency graph visualization**
+- [x] **2. Bean dependency graph visualization** (done, see git log)
   - Graph showing bean A → depends on → bean B
   - Only show instantiated beans (no theoretical beans)
   - Highlight relationships: direct dependency, AOP proxy, transactional boundary
   - Clickable nodes show bean details
   - **Why:** Core differentiator vs generic observability
-  - **Est. effort:** 1.5 days (mostly UI, data already collected)
-  - **Status:** Not started
+  - ✅ Agent extension now captures `dependsOn` and proxy type (cglib/jdk) per bean (the data was not collected before)
+  - ✅ Click a bean: dependencies and dependents stay lit, the rest dims; side panel shows needs / used by
+  - ✅ Option to include framework beans the app uses directly; warns if the agent is too old to send dependencies
+  - ✅ Open with `#view=spring`
+  - **Status:** ✅ Verified on simple-catalog: itemController → itemService (cglib proxy) → itemRepository → JPA beans
 
 - [ ] **3. N+1 query detection**
   - Detect when same SQL runs multiple times in one request

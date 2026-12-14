@@ -167,3 +167,23 @@ tr.hot { background: #fff4e6; }
 .bean-meta .kind.infrastructure { background: #e7e7e7; }
 
 .empty-state { padding: 20px; text-align: center; color: var(--muted); background: #f9fafb; border-radius: 4px; }
+
+/* Bean dependency graph */
+.beangraph-section { margin-bottom: 24px; }
+.beangraph-section h3 { margin: 0 0 12px; font-size: 14px; font-weight: 600; }
+.beanGraphBody { display: grid; grid-template-columns: 1fr 300px; background: #fff; border: 1px solid var(--line); border-radius: 6px; }
+.beanCanvas { overflow: auto; padding: 8px; max-height: 520px; }
+.beanDetail { border-left: 1px solid var(--line); padding: 10px 14px; overflow: auto; max-height: 520px; }
+.beanDetail h4 { margin: 10px 0 4px; font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+.beanDetail h4:first-child { margin-top: 0; font-size: 14px; color: inherit; text-transform: none; font-family: ui-monospace, Menlo, monospace; word-break: break-all; }
+.beanDetail dl { margin: 0; display: grid; grid-template-columns: max-content 1fr; gap: 2px 10px; }
+.beanDetail dt { color: var(--muted); }
+.beanDetail dd { margin: 0; word-break: break-all; }
+.bnode { cursor: pointer; }
+.bnode rect { fill: #eef2ff; stroke: #c5ccd8; stroke-width: 1.5; }
+.bnode.kind-framework rect { fill: #fff4e6; }
+.bnode.kind-infrastructure rect { fill: #f1f3f5; }
+.bnode.selected rect { stroke: #4c6ef5; stroke-width: 2.5; }
+.bnode.dim { opacity: .25; }
+.bedge { fill: none; stroke: #8a94a6; stroke-width: 1.4; }
+.bedge.dim { opacity: .12; }

@@ -96,11 +96,17 @@ public final class MetadataCollector {
         int appBeans = 0;
         j.key("beans").arr();
         for (String name : names) {
-            String type = null, scope = null;
+            String type = null, scope = null, proxy = null;
+            String[] deps = new String[0];
             int role = -1;
             try {
                 Class<?> c = (Class<?>) call(ctx, "getType", name, false);
                 type = c == null ? null : userClassName(c.getName());
+                if (c != null) proxy = c.getName().contains("$$") ? "cglib" : java.lang.reflect.Proxy.isProxyClass(c) ? "jdk" : null;
+            } catch (Throwable ignored) { }
+            try {
+                String[] d = (String[]) call(factory, "getDependenciesForBean", name);
+                if (d != null) deps = d;
             } catch (Throwable ignored) { }
             try {
                 Object def = call(factory, "getBeanDefinition", name);
@@ -119,6 +125,8 @@ public final class MetadataCollector {
             j.field("type", type);
             j.field("scope", scope == null || scope.isEmpty() ? "singleton" : scope);
             j.field("kind", kind);
+            j.field("proxy", proxy);
+            j.key("dependsOn").array(deps);
             j.end();
         }
         j.end();

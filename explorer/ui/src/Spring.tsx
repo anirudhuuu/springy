@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import type { SpringContext } from "./api.ts";
+import { BeanGraph } from "./BeanGraph.tsx";
 
 export interface SpringProps {
   spring: Record<string, SpringContext[]>;
@@ -28,10 +29,9 @@ export function Spring({ spring }: SpringProps) {
 
   const filteredBeans = selectedApp.beans.filter(
     (b) =>
-      (beanFilter === "" ||
-        b.name.toLowerCase().includes(beanFilter.toLowerCase()) ||
-        (b.type ?? "").toLowerCase().includes(beanFilter.toLowerCase())) &&
-      (true) // TODO: add kind filter
+      beanFilter === "" ||
+      b.name.toLowerCase().includes(beanFilter.toLowerCase()) ||
+      (b.type ?? "").toLowerCase().includes(beanFilter.toLowerCase()),
   );
 
   const filteredMappings = selectedApp.mappings.filter(
@@ -50,7 +50,6 @@ export function Spring({ spring }: SpringProps) {
         <div className="app-selector">
           {apps.length > 1 && (
             <select value={appName ?? ""} onChange={(e) => setAppName(e.target.value || null)}>
-              <option value="">All apps</option>
               {apps.map((a) => (
                 <option key={a.app.name} value={a.app.name}>
                   {a.app.name}
@@ -95,6 +94,11 @@ export function Spring({ spring }: SpringProps) {
               <span>{selectedApp.mappings.length} HTTP</span>
             </div>
           </div>
+        </section>
+
+        <section className="beangraph-section">
+          <h3>Bean dependency graph</h3>
+          <BeanGraph key={selectedApp.app.name} beans={selectedApp.beans} />
         </section>
 
         {/* Endpoints / Mappings */}

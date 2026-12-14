@@ -21,11 +21,20 @@ export interface ReceiverStats {
   maxSpans: number;
 }
 
+export interface Bean {
+  name: string;
+  type: string | null;
+  scope: string;
+  kind: string;
+  proxy?: "cglib" | "jdk" | null;
+  dependsOn?: string[];
+}
+
 export interface SpringContext {
   app: { name: string; javaVersion: string; springBootVersion: string | null; springFrameworkVersion: string | null };
   profiles: { active: string[]; default: string[] };
   context: { id: string; parentId: string | null };
-  beans: { name: string; type: string | null; scope: string; kind: string }[];
+  beans: Bean[];
   mappings: { methods: string[]; patterns: string[]; handler: string }[];
 }
 
